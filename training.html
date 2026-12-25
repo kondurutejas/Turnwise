@@ -1,0 +1,148 @@
+<!doctype html>
+<html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Turnwise · Training data</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#f5f6f8;color:#17253c;font:15px/1.55 -apple-system,BlinkMacSystemFont,Arial,sans-serif}
+header{background:white;border-bottom:1px solid #dde3e9}nav,main{width:min(1160px,93%);margin:auto}nav,.row,.brand{display:flex;align-items:center;justify-content:space-between;gap:10px}nav{height:72px}.brand{font-weight:720;font-size:21px;letter-spacing:-.7px}svg{color:#0d786d}
+#status{background:#e5f5ef;color:#18594e;border-radius:24px;padding:6px 13px;font-size:13px}main{padding:42px 0}h1,h2,h3,p{margin:0}h1{font-size:clamp(30px,4vw,40px);letter-spacing:-1.6px;line-height:1.2}p,small,.muted{color:#576880}p{margin:7px 0 24px}h2{font-size:20px;letter-spacing:-.5px}h3{font-size:16px}small{font-size:13px}
+.grid{display:grid;grid-template-columns: .95fr 1.05fr;gap:22px;align-items:start}
+section{background:white;border:1px solid #dde3e9;border-radius:18px;padding:26px;box-shadow:0 3px 6px #17253c04}
+label{display:block;font-size:14px;font-weight:600;margin:20px 0 7px}select,textarea,button{font:inherit;color:inherit;border-radius:9px}select,textarea{background:#fff;border:1px solid #cbd3dd;width:100%;padding:11px}textarea{resize:vertical;min-height:220px;display:block;line-height:1.7}button{border:0;cursor:pointer;background:#edf6f4;color:#09685e;font-weight:600;font-size:14px;padding:8px 12px}button:hover{filter:brightness(.94)}button:disabled{opacity:.65;cursor:wait}#go{background:#096c61;color:white;width:100%;padding:14px;margin-top:16px;font-size:16px}#clear{background:none;color:#556680;padding:5px}#note{display:block;margin-top:10px}
+.tiles{display:flex;gap:9px;margin:22px 0}.tiles div{flex:1;padding:14px;border-radius:11px;background:#e8f6f1;color:#136859;font-size:13px;font-weight:550}.tiles div:nth-child(2){background:#fff1ea;color:#9b4724}.tiles div:last-child{background:#eef1ff;color:#4656a3}.tiles b{display:block;font-size:28px;line-height:1.3;margin-top:7px}
+.empty{text-align:center;padding:54px 8%;border-top:1px solid #e6eaf0}.empty svg{margin-bottom:12px}.empty p{font-size:14px}article{border-top:1px solid #dde3e9;padding:20px 0}blockquote{border-left:3px solid #72b6ad;margin:12px 0;padding:5px 12px;overflow-wrap:anywhere}article p{margin:10px 0;font-size:14px}details{font-size:14px;color:#3c586c}summary{cursor:pointer;font-weight:600}footer{margin-top:19px;color:#56657a;font-size:13px}#error{color:#a13925;margin-top:8px}#result{overflow-wrap:anywhere}
+@media(max-width:800px){.grid{grid-template-columns:1fr}section{padding:18px}main{padding:25px 0}.tiles div{padding:10px}#status{font-size:11px}}
+a{color:#09685e;text-decoration:none;font-weight:600}nav a{background:#edf6f4;border-radius:9px;padding:8px 14px;font-size:14px}nav .brand{margin-right:auto}
+.reading{background:#f1f8f6;padding:18px;border-radius:12px;margin-bottom:18px;overflow-wrap:anywhere}
+.reading p{margin:6px 0 12px;color:#20394b}.reading blockquote{font-size:14px}
+@media(max-width:560px){nav{flex-wrap:wrap;height:auto;padding:12px 0}#status{display:none}}
+</style>
+<header><nav><div class="brand"><svg width="34" height="34" viewBox="0 0 36 36"><rect width="36" height="36" rx="11" fill="currentColor"/><path d="M9 13h18M9 18h14M9 23h8l-4 4" fill="none" stroke="white" stroke-linecap="round" stroke-width="2.3"/></svg>Turnwise</div><a href="/">← Conversation coach</a><a href="/library">Knowledge library</a><span id="status">Local drafts</span></nav></header>
+<style>
+.grid{grid-template-columns: .78fr 1.22fr}main{padding:26px 0}
+input:not([type=checkbox]){width:100%;border:1px solid #cbd3dd;padding:10px;border-radius:9px;font:inherit;color:inherit}
+label{margin-top:12px}textarea{min-height:112px}select{padding:9px}
+#list{max-height:640px;overflow:auto;margin:10px -6px}
+#list button{display:block;width:100%;text-align:left;background:white;color:#17253c;padding:12px;border-bottom:1px solid #edf0f3;font-weight:500;overflow-wrap:anywhere}
+#list button.chosen{background:#e5f5ef}#list small{display:block;font-size:12px}
+#list span{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;margin:4px 0}
+#list button:hover{background:#eff6f5}
+.fields{display:grid;grid-template-columns:1fr 1fr;gap:0 12px}.fields>*{min-width:0}
+.actions{display:flex;flex-wrap:wrap;gap:8px;margin-top:14px}
+.primary{background:#096c61;color:white}.danger{color:#9a4327;background:#fff1ea}
+#labels article{background:#f5f7fa;border:0;border-radius:12px;padding:14px;margin:14px 0}
+#labels textarea{min-height:68px}#labels small{display:block;overflow-wrap:anywhere;margin-top:6px}
+#feedback{position:sticky;bottom:6px;background:#17354a;color:white;border-radius:9px;padding:12px;margin-top:12px}
+#feedback:empty{display:none}
+#filter{margin-top:10px}#counts{margin:6px 0 15px}h1{font-size:34px}
+@media(max-width:800px){.grid{grid-template-columns:1fr}#list{max-height:190px}nav{flex-wrap:wrap;height:auto;padding:10px 0}}
+</style>
+<main><h1>Training data</h1><p id="counts"></p>
+<div class="grid">
+<section><div class="row"><h2>Examples</h2><button id="new" class="primary">+ New example</button></div>
+<input type="search" id="filter" placeholder="Search text, rule or scenario" aria-label="Search examples">
+<div class="fields"><label>Language<select id="langFilter"></select></label><label>Review status<select id="state"><option>All</option><option>Draft</option><option>Approved</option><option>Custom</option></select></label></div>
+<div id="list"></div>
+<h3>Export reviewed examples</h3>
+<small>Only approved examples enter JSONL downloads. Train on the training file only. Reserve the other two for evaluation.</small>
+<div class="actions" id="downloads"></div>
+</section>
+<section id="editor">
+<div class="row"><h2 id="title">New example</h2><small id="badge"></small></div>
+<small>Use synthetic or authorized, de-identified work excerpts. No private discussions, names or customer identifiers.</small>
+<div class="fields"><label>Role<select id="role"></select></label><label>Language<select id="lang"></select></label>
+<label>Scenario ID<input id="group" placeholder="Auto if blank"></label><label>Dataset split<select id="split"></select></label></div>
+<small>Reuse the same ID and split for translations, paraphrases and excerpts from one conversation.</small>
+<label for="text">Conversation</label><textarea id="text" maxlength="3500" spellcheck="false" placeholder="Customer: Can you help me choose?&#10;Employee: What features do you need?"></textarea>
+<small>One turn per line. Use Employee:, Customer:, Colleague: or Manager: even for Telugu. Write feedback in English.</small>
+<div class="row" style="margin-top:18px"><h3>Expected behaviors</h3><button id="annotate">+ Add behavior</button></div>
+<label><input type="checkbox" id="neutral"> Neutral · no matching behaviors</label>
+<div id="labels"></div>
+<label><input type="checkbox" id="confirmed"> I checked the language, labels and feedback, removed personal details and have permission to use this example for training.</label>
+<div class="actions"><button id="save">Save draft</button><button id="approve" class="primary">Approve &amp; save</button><button id="delete" class="danger">Delete</button></div>
+<small>Saving as draft withdraws any previous approval. Downloads already saved are unchanged.</small>
+<div id="feedback" role="status"></div>
+</section></div>
+<footer>Examples are stored locally. Approval makes a record eligible for export. It does not change the model.</footer></main>
+<script>
+const $=s=>document.querySelector(s)
+let data,current,dirty=false,events=[]
+function add(p,t,v=''){let n=document.createElement(t);n.textContent=v;p.append(n);return n}
+function options(n,values){n.replaceChildren();for(let v of values)n.add(new Option(v,v))}
+async function api(path,body={}){
+const res=await fetch(path,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)})
+let result=await res.json();if(!res.ok)throw Error(result.error);return result}
+function msg(s){$('#feedback').textContent=s}
+function edited(){dirty=true;$('#confirmed').checked=false;msg('')}
+$('#editor').oninput=e=>{if(e.target.id!=='confirmed')edited()}
+function list(){
+const filter=$('#filter').value.trim().toLowerCase(),lang=$('#langFilter').value,state=$('#state').value
+const box=$('#list');box.replaceChildren()
+for(let r of data.rows){
+const status=r.approved?'Approved':'Draft'
+if(lang!=='All'&&lang!==r.language||state!=='All'&&(state==='Custom'?r.origin!=='custom':state!==status)||!(r.group+' '+r.role+' '+r.text+' '+r.events.map(e=>e.rule).join(' ')).toLowerCase().includes(filter))continue
+let b=add(box,'button')
+if(r.id===current?.id)b.className='chosen'
+add(b,'small',r.role+' · '+r.language+' · '+status)
+add(b,'span',r.text.split('\n').find(t=>t.startsWith('Employee:'))||r.text)
+add(b,'small',r.group+' · '+(r.events.map(e=>e.rule).join(', ')||'neutral')+' · '+r.split)
+b.onclick=()=>openRow(r)}
+if(!box.children.length)add(box,'p','No matching examples.')}
+function employeeTurns(){
+return $('#text').value.split('\n').filter(t=>t.trim()).map((v,i)=>[String(i+1),v.trim()]).filter(([,v])=>/^employee\s*:/i.test(v))}
+function labels(){
+const box=$('#labels');box.replaceChildren()
+$('#neutral').disabled=events.length>0
+$('#annotate').disabled=$('#neutral').checked||events.length>=10
+const turns=employeeTurns(),rules=Object.keys(data.rules).filter(k=>!data.rules[k][4]||data.rules[k][4]===$('#role').value)
+events.forEach((e,i)=>{
+const card=add(box,'article'),head=add(card,'div');head.className='row'
+add(head,'strong','Behavior '+(i+1))
+add(head,'button','Remove').onclick=()=>{events.splice(i,1);edited();labels()}
+const fields=add(card,'div');fields.className='fields'
+const turn=add(add(fields,'label','Employee turn'),'select'),rule=add(add(fields,'label','Rule'),'select')
+options(turn,['',...turns.map(v=>v[0])]);options(rule,['',...rules])
+turn.value=e.turn;rule.value=e.rule
+const evidence=add(card,'small'),criterion=add(card,'small')
+function update(){e.turn=turn.value;e.rule=rule.value;evidence.textContent=turns.find(v=>v[0]===e.turn)?.[1]||'Select an employee turn.';criterion.textContent=data.rules[e.rule]?.[2]||'Select a matching rule.'}
+turn.onchange=rule.onchange=update;update()
+for(let [k,name] of [['reason','Why does this match?'],['suggestion','What should they try next?']]){
+const field=add(add(card,'label',name),'textarea');field.value=e[k];field.maxLength=500;field.oninput=()=>e[k]=field.value}
+})}
+function openRow(r,force=false){
+if(dirty&&!force&&!confirm('Discard unsaved edits?'))return
+current=r;dirty=false;msg('')
+$('#title').textContent=r?'Review example':'New example'
+$('#badge').textContent=r?r.origin+' · '+(r.approved?'approved':'draft'):'custom'
+$('#role').value=r?.role||'Sales';$('#lang').value=r?.language||'English'
+$('#split').value=r?.split||'train';$('#group').value=r?.group||'';$('#text').value=r?.text||''
+$('#confirmed').checked=false;$('#neutral').checked=!!r&&!r.events.length
+$('#delete').hidden=!r;events=r?structuredClone(r.events):[]
+labels();list()
+if(!force&&innerWidth<801)$('#editor').scrollIntoView()}
+$('#new').onclick=()=>openRow(null)
+$('#langFilter').onchange=$('#state').onchange=$('#filter').oninput=list
+$('#role').onchange=$('#text').oninput=$('#neutral').onchange=labels
+$('#annotate').onclick=()=>{events.push({turn:employeeTurns()[0]?.[0]||'',rule:'',reason:'',suggestion:''});edited();labels()}
+async function change(action){
+if(action==='delete'&&!confirm('Delete this example from your local dataset?'))return
+try{
+let result=await api('/annotate',{action,id:current?.id,revision:current?.revision||0,role:$('#role').value,language:$('#lang').value,split:$('#split').value,group:$('#group').value,text:$('#text').value,neutral:$('#neutral').checked,confirmed:$('#confirmed').checked,approved:action==='approve',events})
+await load(result.deleted?null:result.id);msg(result.deleted?'Deleted.':result.approved?'Approved for '+result.split+' export.':'Saved as a draft.')}
+catch(e){msg(e.message)}}
+$('#save').onclick=()=>change('save');$('#approve').onclick=()=>change('approve');$('#delete').onclick=()=>change('delete')
+async function download(split){
+try{const rows=(await api('/export'))[split]
+if(!rows.length)return msg('No approved examples for this split yet.')
+const url=URL.createObjectURL(new Blob(rows.map(r=>JSON.stringify(r)+'\n'),{type:'application/x-ndjson'}))
+const a=document.createElement('a');a.href=url;a.download=split+'.jsonl';a.click();setTimeout(()=>URL.revokeObjectURL(url),30000)}
+catch(e){msg(e.message)}}
+async function load(id){
+let initial=!data;data=await api('/examples')
+if(initial){options($('#role'),data.roles);options($('#lang'),data.languages);options($('#langFilter'),['All',...data.languages]);options($('#split'),data.splits)}
+let approved=data.rows.filter(r=>r.approved)
+$('#counts').textContent=data.rows.length+' examples · '+approved.length+' approved · '+data.languages.map(l=>data.rows.filter(r=>r.language===l).length+' '+l).join(' · ')
+$('#downloads').replaceChildren()
+for(let s of data.splits){let count=approved.filter(r=>r.split===s).length;let b=add($('#downloads'),'button',s+'.jsonl ('+count+')');b.disabled=!count;b.onclick=()=>download(s)}
+openRow(initial?data.rows[0]:data.rows.find(r=>r.id===id),true)}
+load().catch(e=>msg(e.message))
+</script></html>

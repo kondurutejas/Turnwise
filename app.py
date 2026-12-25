@@ -1,0 +1,103 @@
+import json
+import threading
+import library
+import dataset
+import sqlite3
+from urllib.parse import unquote
+import webbrowser
+import sys
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+from engine import MODEL, evaluate, ollama
+
+HOST = "127.0.0.1:8765"
+lock = threading.Lock()
+
+
+class App(BaseHTTPRequestHandler):
+    def log_message(self, *args):
+        pass
+
+    def reply(self, data, status=200, html=False):
+        body = data if html else json.dumps(data).encode()
+        self.send_response(status)
+        self.send_header("Content-Type", ("text/html" if html else "application/json")+"; charset=utf-8")
+        self.send_header("Content-Length", str(len(body)))
+        self.send_header("Cache-Control","no-store")
+        self.send_header("Content-Security-Policy","default-src 'none'; connect-src 'self'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; frame-ancestors 'none'; form-action 'none'")
+        self.end_headers()
+        self.wfile.write(body)
+
+    def do_GET(self):
+        if self.headers.get("Host") != HOST:
+            return self.reply({},403)
+        if self.path == "/":
+            return self.reply(Path(__file__).with_name("index.html").read_bytes(),html=True)
+        if self.path == "/training":
+            return self.reply(Path(__file__).with_name("training.html").read_bytes(),html=True)
+        if self.path == "/library":
+            return self.reply(Path(__file__).with_name("library.html").read_bytes(),html=True)
+        if self.path == "/books":
+            return self.reply(dict(books=library.books(),progress=library.progress))
+        if self.path == "/status":
+            try:
+                ready = any(m["name"]==MODEL for m in ollama("tags")["models"])
+            except (OSError, ValueError, KeyError):
+                ready = False
+            return self.reply(dict(ready=ready, model=MODEL))
+        self.reply({},404)
+
+    def do_POST(self):
+        mime = "application/octet-stream" if self.path == "/import" else "application/json"
+        if (self.path not in ("/review","/import","/ask","/remove","/examples","/annotate","/export") or self.headers.get("Host") != HOST or
+            self.headers.get("Origin") != "http://"+HOST or self.headers.get_content_type() != mime):
+            return self.reply({},403)
+        if not lock.acquire(False):
+            return self.reply({"error":"Another task is running. Try again shortly."},429)
+        try:
+            size = int(self.headers.get("Content-Length","0"))
+            if self.path == "/import":
+                if not 0 < size <= library.LIMIT:
+                    raise ValueError("Choose a nonempty file up to 50 MB.")
+                raw = self.rfile.read(size)
+                if len(raw)!=size:
+                    raise ValueError("Upload incomplete.")
+                return self.reply(library.ingest(unquote(self.headers.get("X-Name","")),raw))
+            if not 0 < size <= 32768:
+                raise ValueError("Invalid input size.")
+            data = json.loads(self.rfile.read(size))
+            if self.path == "/examples":
+                result = dataset.listing()
+            elif self.path == "/annotate":
+                result = dataset.change(data)
+            elif self.path == "/export":
+                result = dataset.export()
+            elif self.path == "/ask":
+                result = library.answer(data["question"])
+            elif self.path == "/remove":
+                result = library.remove(data["id"])
+            else:
+                result = evaluate(data["role"],data["text"])
+                try:
+                    library.coach(result,data["role"],data["text"])
+                except (OSError, ValueError, KeyError, TypeError, sqlite3.Error):
+                    result["reading"] = {"answer":"Library unavailable. Check the local models and retry."}
+        except sqlite3.Error:
+            return self.reply({"error":"Could not access local library storage."},500)
+        except (KeyError, TypeError, AttributeError, json.JSONDecodeError):
+            return self.reply({"error":"Could not verify this review. Retry with a shorter excerpt."},422)
+        except ValueError as exc:
+            return self.reply({"error":str(exc)},400)
+        except OSError:
+            return self.reply({"error":"Local model unavailable. Open Ollama and check qwen3:8b."},503)
+        finally:
+            lock.release()
+        self.reply(result)
+
+
+if __name__ == "__main__":
+    server = ThreadingHTTPServer(("127.0.0.1",8765),App)
+    print("Local coach running at http://"+HOST, flush=True)
+    if "--open" in sys.argv:
+        webbrowser.open("http://"+HOST)
+    server.serve_forever()

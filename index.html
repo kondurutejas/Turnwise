@@ -1,0 +1,104 @@
+<!doctype html>
+<html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Turnwise · Conversation coach</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#f5f6f8;color:#17253c;font:15px/1.55 -apple-system,BlinkMacSystemFont,Arial,sans-serif}
+header{background:white;border-bottom:1px solid #dde3e9}nav,main{width:min(1160px,93%);margin:auto}nav,.row,.brand{display:flex;align-items:center;justify-content:space-between;gap:10px}nav{height:72px}.brand{font-weight:720;font-size:21px;letter-spacing:-.7px}svg{color:#0d786d}
+#status{background:#e5f5ef;color:#18594e;border-radius:24px;padding:6px 13px;font-size:13px}main{padding:42px 0}h1,h2,h3,p{margin:0}h1{font-size:clamp(30px,4vw,40px);letter-spacing:-1.6px;line-height:1.2}p,small,.muted{color:#576880}p{margin:7px 0 24px}h2{font-size:20px;letter-spacing:-.5px}h3{font-size:16px}small{font-size:13px}
+.grid{display:grid;grid-template-columns: .95fr 1.05fr;gap:22px;align-items:start}
+section{background:white;border:1px solid #dde3e9;border-radius:18px;padding:26px;box-shadow:0 3px 6px #17253c04}
+label{display:block;font-size:14px;font-weight:600;margin:20px 0 7px}select,textarea,button{font:inherit;color:inherit;border-radius:9px}select,textarea{background:#fff;border:1px solid #cbd3dd;width:100%;padding:11px}textarea{resize:vertical;min-height:220px;display:block;line-height:1.7}button{border:0;cursor:pointer;background:#edf6f4;color:#09685e;font-weight:600;font-size:14px;padding:8px 12px}button:hover{filter:brightness(.94)}button:disabled{opacity:.65;cursor:wait}#go{background:#096c61;color:white;width:100%;padding:14px;margin-top:16px;font-size:16px}#clear{background:none;color:#556680;padding:5px}#note{display:block;margin-top:10px}
+.tiles{display:flex;gap:9px;margin:22px 0}.tiles div{flex:1;padding:14px;border-radius:11px;background:#e8f6f1;color:#136859;font-size:13px;font-weight:550}.tiles div:nth-child(2){background:#fff1ea;color:#9b4724}.tiles div:last-child{background:#eef1ff;color:#4656a3}.tiles b{display:block;font-size:28px;line-height:1.3;margin-top:7px}
+.empty{text-align:center;padding:54px 8%;border-top:1px solid #e6eaf0}.empty svg{margin-bottom:12px}.empty p{font-size:14px}article{border-top:1px solid #dde3e9;padding:20px 0}blockquote{border-left:3px solid #72b6ad;margin:12px 0;padding:5px 12px;overflow-wrap:anywhere}article p{margin:10px 0;font-size:14px}details{font-size:14px;color:#3c586c}summary{cursor:pointer;font-weight:600}footer{margin-top:19px;color:#56657a;font-size:13px}#error{color:#a13925;margin-top:8px}#result{overflow-wrap:anywhere}
+@media(max-width:800px){.grid{grid-template-columns:1fr}section{padding:18px}main{padding:25px 0}.tiles div{padding:10px}#status{font-size:11px}}
+a{color:#09685e;text-decoration:none;font-weight:600}nav a{background:#edf6f4;border-radius:9px;padding:8px 14px;font-size:14px}nav .brand{margin-right:auto}
+.reading{background:#f1f8f6;padding:18px;border-radius:12px;margin-bottom:18px;overflow-wrap:anywhere}
+.reading p{margin:6px 0 12px;color:#20394b}.reading blockquote{font-size:14px}
+@media(max-width:560px){nav{flex-wrap:wrap;height:auto;padding:12px 0}#status{display:none}}
+</style>
+<header><nav><div class="brand"><svg width="34" height="34" viewBox="0 0 36 36"><rect width="36" height="36" rx="11" fill="currentColor"/><path d="M9 13h18M9 18h14M9 23h8l-4 4" fill="none" stroke="white" stroke-linecap="round" stroke-width="2.3"/></svg>Turnwise</div><a href="/library">Knowledge library ↗</a><a href="/training">Training data</a><span id="status">Checking local model…</span></nav></header>
+<main>
+<h1>Conversation coach</h1>
+<p>Review a work conversation and get coaching from your <a href="/library">local library</a>.</p>
+<div class="grid">
+<section><div class="row"><h2>Conversation</h2><button id="sample">Load example</button></div>
+<label for="role">Employee role</label><select id="role"><option>Sales</option><option>Support</option><option>Engineering</option></select>
+<label for="text">Transcript</label>
+<textarea id="text" maxlength="3500" autocomplete="off" spellcheck="false" placeholder="Customer: Can you help me choose a plan?&#10;Employee: What matters most to your team?"></textarea>
+<div class="row"><small id="count">0 / 3,500</small><button id="clear">Clear</button></div>
+<small>One turn per line. Use Employee:, Customer:, Colleague: or Manager: as labels. Only Employee lines earn points.</small>
+<button id="go">Review conversation →</button>
+<div id="error" role="alert"></div>
+<small id="note">Use authorized work excerpts only. Remove personal details before pasting. The app saves no transcript history.</small>
+</section>
+<section><div class="row"><h2>Coaching report</h2><small>Draft · Points</small></div>
+<div class="tiles"><div>Positive<b>—</b></div><div>Issues<b>—</b></div><div>Role skills<b>—</b></div></div>
+<div id="result" aria-live="polite"></div>
+</section></div>
+<footer>Local processing · AI can misread context. Verify each observation with the employee before using it. Role points reflect observed actions, not a proficiency rating.</footer>
+</main>
+<script>
+const $=s=>document.querySelector(s), input=$('#text'),role=$('#role'),report=$('#result')
+const examples={
+Sales:"Customer: Your plan is too expensive.\nEmployee: I understand why the price is a concern. What monthly budget would work for your team?",
+Support:"Customer: Can you explain that again?\nEmployee: How many times should I tell you?",
+Engineering:"Colleague: The release is slow.\nEmployee: I suspect the new query is scanning the whole table. Let's compare the execution plans before and after the release."}
+function add(parent,tag,str){let el=document.createElement(tag);el.textContent=str;parent.append(el);return el}
+function reading(parent,data){
+const box=add(parent,'div','');box.className='reading'
+add(box,'h3',data.source?'From your library':'Library check')
+add(box,'p',data.answer)
+if(data.source){
+const d=add(box,'details','')
+add(d,'summary',data.source.name+' · '+data.source.location)
+add(d,'blockquote',data.source.passage)
+}}
+function empty(title,body){
+report.replaceChildren()
+const el=add(report,'div','');el.className='empty'
+el.innerHTML='<svg width="56" height="56" viewBox="0 0 56 56" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><circle cx="28" cy="28" r="28" fill="#e6f5f0" stroke="none"/><path d="M15 25v6m6-12v18m7-23v28m7-20v12m6-9v6"/></svg>'
+add(el,'h3',title);add(el,'p',body)}
+function reset(){
+$('#count').textContent=input.value.length+' / 3,500';$('#error').textContent=''
+document.querySelectorAll('.tiles b').forEach(b=>b.textContent='—')
+empty('Ready for a conversation','Load an example or paste a transcript to see supporting quotes, points and suggestions here.')}
+input.oninput=role.onchange=reset
+$('#sample').onclick=()=>{input.value=examples[role.value];reset()}
+$('#clear').onclick=()=>{input.value='';reset();input.focus()}
+const signed=n=>n>0?'+'+n:String(n)
+function show(data){
+if(data.paused)return empty('Scoring paused','The model flagged private or unclear context. Use a work-only excerpt with clear speaker labels.')
+document.querySelectorAll('.tiles b').forEach((b,i)=>b.textContent=signed(data.scores[['Positive','Issues','Role skills'][i]]))
+report.replaceChildren()
+if(!data.events.length)return empty('No matching behaviors','No clear examples matched the current rules. Zero points do not imply poor performance.')
+if(data.reading)reading(report,data.reading)
+for(const e of data.events){
+let card=add(report,'article','')
+add(card,'small','Turn '+e.turn+' · '+e.group)
+add(card,'h3',e.rule[0].toUpperCase()+e.rule.slice(1)+'  '+signed(e.points))
+add(card,'blockquote',e.evidence)
+add(card,'p',e.reason)
+add(card,'strong','Try next time')
+add(card,'p',e.suggestion)
+let d=add(card,'details','');add(d,'summary','Scoring rule & practice');add(d,'p',e.criterion);add(d,'p',e.practice)
+}}
+async function statusCheck(){
+try{let r=await (await fetch('/status')).json();$('#status').textContent=r.ready?'●  Local · Qwen3 8B':'Model unavailable'}
+catch{$('#status').textContent='Offline'}}
+$('#go').onclick=async()=>{
+reset()
+if(!input.value.trim()){$('#error').textContent='Paste a conversation or load an example.';return}
+const controls=document.querySelectorAll('button,select,textarea')
+controls.forEach(c=>c.disabled=true)
+empty('Reviewing locally…','Checking the employee’s words against the '+role.value+' rules.')
+try{
+const res=await fetch('/review',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({role:role.value,text:input.value})})
+const data=await res.json()
+if(!res.ok)throw Error(data.error)
+show(data)
+if(innerWidth<=800)report.parentElement.scrollIntoView()
+}catch(e){reset();$('#error').textContent=e.message}
+finally{controls.forEach(c=>c.disabled=false);statusCheck()}
+}
+reset();statusCheck()
+</script></html>

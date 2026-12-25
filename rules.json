@@ -1,0 +1,14 @@
+{
+  "empathy": ["Positive", 5, "Explicitly acknowledge a concern or its impact. A generic greeting is insufficient.", "Name the concern before offering a solution."],
+  "clarity": ["Positive", 4, "Explain a confusing topic in concrete, simple terms.", "Give one short example, then check understanding."],
+  "ownership": ["Positive", 6, "Commit to a specific action with a follow-up or deadline.", "Say who will do what and by when."],
+  "impatience": ["Issues", -3, "Show irritation at a request for help or repetition.", "Offer another explanation without mentioning how many times you explained it."],
+  "dismissal": ["Issues", -5, "Reject a reasonable concern with explicit disrespect or blame.", "Acknowledge the difficulty and offer one practical next step."],
+  "insult": ["Issues", -10, "Direct a personal insult at another participant.", "Describe the problem without judging the person."],
+  "discovery": ["Role skills", 5, "Ask about budget, needs or constraints to guide a recommendation.", "Ask which constraint matters most before offering a plan.", "Sales"],
+  "objection": ["Role skills", 7, "Respond to a stated objection with a specific relevant option or tradeoff.", "Connect an alternative to the buyer’s stated priority.", "Sales"],
+  "diagnosis": ["Role skills", 5, "Ask a targeted question to isolate a reported fault.", "Ask what changed or which error appeared.", "Support"],
+  "resolution": ["Role skills", 7, "Give actionable troubleshooting steps and a way to verify success.", "Explain how the customer can tell whether the fix worked.", "Support"],
+  "debugging": ["Role skills", 5, "Propose a test of a concrete technical hypothesis.", "State the hypothesis and what result would confirm it.", "Engineering"],
+  "tradeoff": ["Role skills", 7, "Compare specific design choices and their engineering costs.", "Compare alternatives using a measurable constraint.", "Engineering"]
+}
