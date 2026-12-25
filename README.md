@@ -1,3 +1,7 @@
+# Turnwise — Phase 4 · Local Qwen3 fine-tuning
+
+Open **Train Qwen.command** or read the [MLX training guide](training/MLX.md). Training only uses approved examples.
+
 # Turnwise — Phase 3 · Training data
 
 Open the [training editor](http://127.0.0.1:8765/training) to review synthetic drafts or label your own work examples. See the [step-by-step guide](training/README.md) for a worked example and export instructions.

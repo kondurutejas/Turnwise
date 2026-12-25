@@ -4,3 +4,7 @@ knowledge/
 .DS_Store
 training/local/
 training/exports/
+
+.mlx/
+training/models/
+training/runs/
