@@ -34,6 +34,18 @@ class App(BaseHTTPRequestHandler):
             return self.reply({},403)
         if self.path == "/":
             return self.reply(Path(__file__).with_name("index.html").read_bytes(),html=True)
+        if self.path == "/sales-demo.wav":
+            demo = Path(__file__).parent/"speech/local/Sales demo.wav"
+            if not demo.is_file():
+                return self.reply({},404)
+            body=demo.read_bytes()
+            self.send_response(200)
+            self.send_header("Content-Type","audio/wav")
+            self.send_header("Content-Length",str(len(body)))
+            self.send_header("Cache-Control","no-store")
+            self.end_headers()
+            self.wfile.write(body)
+            return
         if self.path == "/training":
             return self.reply(Path(__file__).with_name("training.html").read_bytes(),html=True)
         if self.path == "/library":

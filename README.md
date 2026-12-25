@@ -1,3 +1,7 @@
+# Turnwise — Phase 5 · Local speech recognition
+
+Open the [coach](http://127.0.0.1:8765/) and choose **Load sales demo** to try a bilingual work excerpt. See the [audio guide](speech/README.md) for importing, labeling and correcting recordings.
+
 # Turnwise — Phase 4 · Local Qwen3 fine-tuning
 
 Open **Train Qwen.command** or read the [MLX training guide](training/MLX.md). Training only uses approved examples.

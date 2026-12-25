@@ -44,13 +44,14 @@ a{color:#09685e;text-decoration:none;font-weight:600}nav a{background:#edf6f4;bo
 <details id="speech" open><summary>Transcribe audio</summary>
 <small>Choose an authorized work recording. Up to 10 minutes and 50 MB. Audio is processed on this Mac.</small>
 <input type="file" accept="audio/*,.m4a,.mp3,.wav,.webm,.flac,.aiff,.ogg" id="recording" aria-label="Audio recording">
+<div class="row"><button id="demoAudio">Load sales demo</button><small>English + తెలుగు · 5 sec</small></div>
 <audio controls hidden id="player" preload="metadata"></audio>
 <label for="mode">Spoken language</label>
 <select id="mode"><option value="mixed">Telugu + English</option><option value="te">Telugu</option><option value="en">English</option><option value="auto">Auto-detect</option></select>
 <div class="row"><button class="primary" id="transcribe">Transcribe on Mac</button><button id="discard">Clear audio</button></div>
 <div id="speechMsg" role="status"></div>
 <div hidden id="draft">
-<small>Replay each section, correct the words and assign speakers. Split at the cursor if speakers change. Skip private or unrelated sections.</small>
+<small>Language switches and names may be wrong. Replay each section, correct the words and assign speakers. Split at the cursor if speakers change. Skip private or unrelated sections.</small>
 <div id="parts"></div>
 <div class="row"><button id="transfer" class="primary">Use selected turns ↓</button></div>
 <small>Only labeled turns are copied. Review the transcript below before scoring.</small>
@@ -133,11 +134,11 @@ if(innerWidth<=800)report.parentElement.scrollIntoView()
 finally{controls.forEach(c=>c.disabled=false);statusCheck()}
 }
 const file=$('#recording'),player=$('#player'),parts=$('#parts'),draft=$('#draft'),msg=$('#speechMsg')
-let audioURL=null
+let audioURL=null,demoFile=null
 function releaseAudio(){
  player.pause();player.removeAttribute('src');player.load();player.hidden=true
  if(audioURL)URL.revokeObjectURL(audioURL)
- audioURL=null;draft.hidden=true;parts.replaceChildren();msg.textContent=''
+ audioURL=null;demoFile=null;draft.hidden=true;parts.replaceChildren();msg.textContent=''
 }
 file.onchange=()=>{
  releaseAudio()
@@ -145,6 +146,17 @@ file.onchange=()=>{
  if(!f.size||f.size>50*1024*1024){msg.textContent='Choose a nonempty recording up to 50 MB.';file.value='';return}
  audioURL=URL.createObjectURL(f);player.src=audioURL;player.hidden=false
 }
+$('#demoAudio').onclick=async()=>{
+ if(parts.children.length&&!confirm('Replace the current audio draft with the demo?'))return
+ try{
+ const res=await fetch('/sales-demo.wav')
+ if(!res.ok)throw Error('Choose your own work recording to try transcription.')
+ const blob=await res.blob()
+ releaseAudio();file.value='';demoFile=blob
+ audioURL=URL.createObjectURL(blob);player.src=audioURL;player.hidden=false
+ $('#mode').value='mixed';role.value='Sales';reset()
+ msg.textContent='Sales demo ready. Transcribe, then assign Customer first and Employee second.'
+ }catch(e){msg.textContent=e.message}}
 $('#discard').onclick=()=>{releaseAudio();file.value=''}
 const stamp=t=>Math.floor(t/60)+':'+String(Math.floor(t%60)).padStart(2,'0')
 function segment(s,after=null){
@@ -165,7 +177,7 @@ function segment(s,after=null){
  area.value=left;segment({...s,text:right},card);msg.textContent='Split turns share the source timestamp.'}
 }
 $('#transcribe').onclick=async()=>{
- const f=file.files[0];if(!f){msg.textContent='Choose an audio file first.';return}
+ const f=demoFile||file.files[0];if(!f){msg.textContent='Choose an audio file first.';return}
  if(parts.children.length&&!confirm('Replace the current audio draft?'))return
  const controls=[...document.querySelectorAll('button,select,textarea,input')]
  controls.forEach(c=>c.disabled=true);player.pause();draft.hidden=true;parts.replaceChildren()
