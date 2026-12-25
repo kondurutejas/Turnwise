@@ -1,6 +1,7 @@
 import json
 import threading
 import library
+import transcription
 import dataset
 import sqlite3
 from urllib.parse import unquote
@@ -24,7 +25,7 @@ class App(BaseHTTPRequestHandler):
         self.send_header("Content-Type", ("text/html" if html else "application/json")+"; charset=utf-8")
         self.send_header("Content-Length", str(len(body)))
         self.send_header("Cache-Control","no-store")
-        self.send_header("Content-Security-Policy","default-src 'none'; connect-src 'self'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; frame-ancestors 'none'; form-action 'none'")
+        self.send_header("Content-Security-Policy","default-src 'none'; connect-src 'self'; media-src blob:; script-src 'unsafe-inline'; style-src 'unsafe-inline'; frame-ancestors 'none'; form-action 'none'")
         self.end_headers()
         self.wfile.write(body)
 
@@ -48,14 +49,21 @@ class App(BaseHTTPRequestHandler):
         self.reply({},404)
 
     def do_POST(self):
-        mime = "application/octet-stream" if self.path == "/import" else "application/json"
-        if (self.path not in ("/review","/import","/ask","/remove","/examples","/annotate","/export") or self.headers.get("Host") != HOST or
+        mime = "application/octet-stream" if self.path in ("/import","/transcribe") else "application/json"
+        if (self.path not in ("/review","/transcribe","/import","/ask","/remove","/examples","/annotate","/export") or self.headers.get("Host") != HOST or
             self.headers.get("Origin") != "http://"+HOST or self.headers.get_content_type() != mime):
             return self.reply({},403)
         if not lock.acquire(False):
             return self.reply({"error":"Another task is running. Try again shortly."},429)
         try:
             size = int(self.headers.get("Content-Length","0"))
+            if self.path == "/transcribe":
+                if not 0 < size <= transcription.LIMIT:
+                    raise ValueError("Select a nonempty audio file up to 50 MB.")
+                raw = self.rfile.read(size)
+                if len(raw)!=size:
+                    raise ValueError("Audio transfer interrupted.")
+                return self.reply(transcription.run(raw,self.headers.get("X-Language","auto")))
             if self.path == "/import":
                 if not 0 < size <= library.LIMIT:
                     raise ValueError("Choose a nonempty file up to 50 MB.")

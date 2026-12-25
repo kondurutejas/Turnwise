@@ -15,6 +15,24 @@ a{color:#09685e;text-decoration:none;font-weight:600}nav a{background:#edf6f4;bo
 .reading{background:#f1f8f6;padding:18px;border-radius:12px;margin-bottom:18px;overflow-wrap:anywhere}
 .reading p{margin:6px 0 12px;color:#20394b}.reading blockquote{font-size:14px}
 @media(max-width:560px){nav{flex-wrap:wrap;height:auto;padding:12px 0}#status{display:none}}
+#speech{margin-top:16px;background:#f3f9f8;border:1px solid #cce3df;padding:15px;border-radius:12px}
+#speech summary{color:#09685e;font-size:15px}
+#speech small{display:block;margin:8px 0}
+#speech input[type=file]{width:100%;font:inherit}
+#speech audio{width:100%;margin-top:10px}
+#speech button{background:#dceeea}
+#speech .primary{color:white;background:#096c61}
+#speech .row{flex-wrap:wrap;margin-top:10px}
+#speech textarea{min-height:78px;padding:8px;line-height:1.45}
+#speech select{padding:8px}
+#parts{max-height:475px;overflow:auto}
+#parts article{padding:9px 0 14px}
+#parts select{flex:1;min-width:115px;width:auto}
+#parts button{font-size:12px;padding:6px 9px}
+#parts .row{margin:4px 0 8px}
+#speechMsg{color:#754126;margin-top:8px}
+#speech button:disabled{opacity:.5}
+.grid>section{min-width:0}
 </style>
 <header><nav><div class="brand"><svg width="34" height="34" viewBox="0 0 36 36"><rect width="36" height="36" rx="11" fill="currentColor"/><path d="M9 13h18M9 18h14M9 23h8l-4 4" fill="none" stroke="white" stroke-linecap="round" stroke-width="2.3"/></svg>Turnwise</div><a href="/library">Knowledge library ↗</a><a href="/training">Training data</a><span id="status">Checking local model…</span></nav></header>
 <main>
@@ -23,6 +41,20 @@ a{color:#09685e;text-decoration:none;font-weight:600}nav a{background:#edf6f4;bo
 <div class="grid">
 <section><div class="row"><h2>Conversation</h2><button id="sample">Load example</button></div>
 <label for="role">Employee role</label><select id="role"><option>Sales</option><option>Support</option><option>Engineering</option></select>
+<details id="speech" open><summary>Transcribe audio</summary>
+<small>Choose an authorized work recording. Up to 10 minutes and 50 MB. Audio is processed on this Mac.</small>
+<input type="file" accept="audio/*,.m4a,.mp3,.wav,.webm,.flac,.aiff,.ogg" id="recording" aria-label="Audio recording">
+<audio controls hidden id="player" preload="metadata"></audio>
+<label for="mode">Spoken language</label>
+<select id="mode"><option value="mixed">Telugu + English</option><option value="te">Telugu</option><option value="en">English</option><option value="auto">Auto-detect</option></select>
+<div class="row"><button class="primary" id="transcribe">Transcribe on Mac</button><button id="discard">Clear audio</button></div>
+<div id="speechMsg" role="status"></div>
+<div hidden id="draft">
+<small>Replay each section, correct the words and assign speakers. Split at the cursor if speakers change. Skip private or unrelated sections.</small>
+<div id="parts"></div>
+<div class="row"><button id="transfer" class="primary">Use selected turns ↓</button></div>
+<small>Only labeled turns are copied. Review the transcript below before scoring.</small>
+</div></details>
 <label for="text">Transcript</label>
 <textarea id="text" maxlength="3500" autocomplete="off" spellcheck="false" placeholder="Customer: Can you help me choose a plan?&#10;Employee: What matters most to your team?"></textarea>
 <div class="row"><small id="count">0 / 3,500</small><button id="clear">Clear</button></div>
@@ -88,7 +120,7 @@ catch{$('#status').textContent='Offline'}}
 $('#go').onclick=async()=>{
 reset()
 if(!input.value.trim()){$('#error').textContent='Paste a conversation or load an example.';return}
-const controls=document.querySelectorAll('button,select,textarea')
+const controls=document.querySelectorAll('button,select,textarea,input')
 controls.forEach(c=>c.disabled=true)
 empty('Reviewing locally…','Checking the employee’s words against the '+role.value+' rules.')
 try{
@@ -99,6 +131,67 @@ show(data)
 if(innerWidth<=800)report.parentElement.scrollIntoView()
 }catch(e){reset();$('#error').textContent=e.message}
 finally{controls.forEach(c=>c.disabled=false);statusCheck()}
+}
+const file=$('#recording'),player=$('#player'),parts=$('#parts'),draft=$('#draft'),msg=$('#speechMsg')
+let audioURL=null
+function releaseAudio(){
+ player.pause();player.removeAttribute('src');player.load();player.hidden=true
+ if(audioURL)URL.revokeObjectURL(audioURL)
+ audioURL=null;draft.hidden=true;parts.replaceChildren();msg.textContent=''
+}
+file.onchange=()=>{
+ releaseAudio()
+ const f=file.files[0];if(!f)return
+ if(!f.size||f.size>50*1024*1024){msg.textContent='Choose a nonempty recording up to 50 MB.';file.value='';return}
+ audioURL=URL.createObjectURL(f);player.src=audioURL;player.hidden=false
+}
+$('#discard').onclick=()=>{releaseAudio();file.value=''}
+const stamp=t=>Math.floor(t/60)+':'+String(Math.floor(t%60)).padStart(2,'0')
+function segment(s,after=null){
+ const card=document.createElement('article')
+ if(after)after.after(card);else parts.append(card)
+ const top=add(card,'div','');top.className='row'
+ let jump=add(top,'button','▶ '+stamp(s.start))
+ jump.onclick=async()=>{try{player.currentTime=s.start;await player.play()}catch{msg.textContent='Browser playback unavailable. Try WAV or MP3.'}}
+ const select=add(top,'select');select.setAttribute('aria-label','Speaker at '+stamp(s.start))
+ select.add(new Option('Choose speaker',''))
+ for(const label of ['Employee','Customer','Colleague','Manager','Skip'])select.add(new Option(label,label))
+ const cut=add(top,'button','Split')
+ const area=add(card,'textarea');area.value=s.text;area.setAttribute('aria-label','Words at '+stamp(s.start))
+ if(s.flagged)add(card,'small','Check this section carefully. Recognition was uncertain or repetitive.')
+ cut.onclick=()=>{
+ const pos=area.selectionStart,left=area.value.slice(0,pos).trim(),right=area.value.slice(pos).trim()
+ if(!left||!right){msg.textContent='Click between the two speakers’ words, then select Split.';area.focus();return}
+ area.value=left;segment({...s,text:right},card);msg.textContent='Split turns share the source timestamp.'}
+}
+$('#transcribe').onclick=async()=>{
+ const f=file.files[0];if(!f){msg.textContent='Choose an audio file first.';return}
+ if(parts.children.length&&!confirm('Replace the current audio draft?'))return
+ const controls=[...document.querySelectorAll('button,select,textarea,input')]
+ controls.forEach(c=>c.disabled=true);player.pause();draft.hidden=true;parts.replaceChildren()
+ msg.textContent='Transcribing locally… Longer recordings may take a few minutes.'
+ try{
+ const response=await fetch('/transcribe',{method:'POST',headers:{'Content-Type':'application/octet-stream','X-Language':$('#mode').value},body:f})
+ const data=await response.json()
+ if(!response.ok)throw Error(data.error)
+ for(const item of data.segments)segment(item)
+ msg.textContent=stamp(data.seconds)+' · '+data.segments.length+' sections · '+data.model+' · '+data.language
+ draft.hidden=false
+ }catch(e){msg.textContent=e.message}
+ finally{controls.forEach(c=>c.disabled=false)}
+}
+$('#transfer').onclick=()=>{
+ let lines=[]
+ for(const card of parts.children){
+ const who=card.querySelector('select').value,words=card.querySelector('textarea').value.trim().replace(/\s+/g,' ')
+ if(who==='Skip')continue
+ if(!who||!words){msg.textContent='Choose a speaker for each section or select Skip.';card.scrollIntoView({block:'center'});return}
+ lines.push(who+': '+words)}
+ if(!lines.some(v=>v.startsWith('Employee:'))){msg.textContent='Include at least one verified Employee turn.';return}
+ const text=lines.join('\n')
+ if(text.length>3500||lines.length>40){msg.textContent='Choose a shorter excerpt. Skip sections to stay within 40 turns and 3,500 characters.';return}
+ if(input.value.trim()&&!confirm('Replace the existing transcript with the selected turns?'))return
+ input.value=text;reset();player.pause();$('#speech').open=false;input.focus();input.scrollIntoView({block:'center'})
 }
 reset();statusCheck()
 </script></html>

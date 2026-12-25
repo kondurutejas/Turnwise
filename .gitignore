@@ -8,3 +8,7 @@ training/exports/
 .mlx/
 training/models/
 training/runs/
+
+.speech/
+speech/models/
+speech/local/
