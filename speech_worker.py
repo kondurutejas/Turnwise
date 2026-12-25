@@ -67,8 +67,18 @@ def windows(audio,mode):
         yield start/RATE,audio[start:]
 
 
+def speaker_windows(audio, mode, spans):
+    for a,b,name in spans:
+        for offset,part in windows(audio[round(a*RATE):round(b*RATE)],mode):
+            yield a+offset,part,name
+
+
 def transcribe(raw, mode):
     audio = decode(raw)
+    from diarization import intervals, boundaries
+    spans=boundaries(intervals(audio),len(audio)/RATE)
+    if not spans:
+        return {"blocked":"uncertain"}
     import mlx_whisper
     import mlx.core as mx
     from mlx_whisper.transcribe import ModelHolder,log_mel_spectrogram,pad_or_trim,N_FRAMES,N_SAMPLES
@@ -76,7 +86,8 @@ def transcribe(raw, mode):
     seconds=len(audio)/RATE
     segments=[]
     languages=set()
-    for offset,part in windows(audio,mode):
+    for offset,part,speaker in speaker_windows(audio,mode,spans):
+        before=len(segments)
         language=mode if mode in ("te","en") else None
         if mode=="mixed":
             model=ModelHolder.get_model(str(model_dir),mx.float16)
@@ -95,7 +106,9 @@ def transcribe(raw, mode):
                          or re.search(r"(.{2,40})\1{3,}",words))
             end=offset+len(part)/RATE
             segments.append(dict(start=round(min(end,offset+max(0,s["start"])),2),
-                     end=round(min(end,offset+s["end"]),2),text=words,flagged=flagged))
+                     end=round(min(end,offset+s["end"]),2),text=words,flagged=flagged,speaker=speaker))
+        if before==len(segments):
+            return {"blocked":"uncertain"}
     if not segments:
         raise AudioError("No clear speech detected. Try a clearer clip or another language.")
     return dict(seconds=round(seconds,2),language=" / ".join(sorted(languages)),segments=segments,

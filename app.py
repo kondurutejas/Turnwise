@@ -2,6 +2,8 @@ import json
 import threading
 import library
 import transcription
+import admin
+import privacy
 import dataset
 import sqlite3
 from urllib.parse import unquote
@@ -13,6 +15,7 @@ from engine import MODEL, evaluate, ollama
 
 HOST = "127.0.0.1:8765"
 lock = threading.Lock()
+monitor=privacy.Monitor()
 
 
 class App(BaseHTTPRequestHandler):
@@ -52,6 +55,8 @@ class App(BaseHTTPRequestHandler):
             return self.reply(Path(__file__).with_name("library.html").read_bytes(),html=True)
         if self.path == "/books":
             return self.reply(dict(books=library.books(),progress=library.progress))
+        if self.path == "/privacy":
+            return self.reply(monitor.read())
         if self.path == "/status":
             try:
                 ready = any(m["name"]==MODEL for m in ollama("tags")["models"])
@@ -62,12 +67,19 @@ class App(BaseHTTPRequestHandler):
 
     def do_POST(self):
         mime = "application/octet-stream" if self.path in ("/import","/transcribe") else "application/json"
-        if (self.path not in ("/review","/transcribe","/import","/ask","/remove","/examples","/annotate","/export") or self.headers.get("Host") != HOST or
+        if (self.path not in ("/review","/transcribe","/pause","/resume","/import","/ask","/remove","/examples","/annotate","/export") or self.headers.get("Host") != HOST or
             self.headers.get("Origin") != "http://"+HOST or self.headers.get_content_type() != mime):
             return self.reply({},403)
+        if self.path in ("/pause","/resume"):
+            return self.reply(monitor.manual(self.path=="/pause"))
         if not lock.acquire(False):
             return self.reply({"error":"Another task is running. Try again shortly."},429)
+        token=None
         try:
+            if self.path in ("/review","/transcribe"):
+                token=monitor.begin()
+                if token is None:
+                    return self.reply({"paused":True,"state":"paused"})
             size = int(self.headers.get("Content-Length","0"))
             if self.path == "/transcribe":
                 if not 0 < size <= transcription.LIMIT:
@@ -75,7 +87,12 @@ class App(BaseHTTPRequestHandler):
                 raw = self.rfile.read(size)
                 if len(raw)!=size:
                     raise ValueError("Audio transfer interrupted.")
-                return self.reply(transcription.run(raw,self.headers.get("X-Language","auto")))
+                processed=transcription.run(raw,self.headers.get("X-Language","auto"))
+                del raw
+                if not monitor.active(token):
+                    return self.reply({"paused":True,"state":"paused"})
+                result=privacy.screen(processed,ollama,MODEL)
+                return self.reply(monitor.finish(token,result))
             if self.path == "/import":
                 if not 0 < size <= library.LIMIT:
                     raise ValueError("Choose a nonempty file up to 50 MB.")
@@ -98,10 +115,13 @@ class App(BaseHTTPRequestHandler):
                 result = library.remove(data["id"])
             else:
                 result = evaluate(data["role"],data["text"])
+                if result.get("paused") or not monitor.active(token):
+                    return self.reply(monitor.finish(token,result))
                 try:
                     library.coach(result,data["role"],data["text"])
                 except (OSError, ValueError, KeyError, TypeError, sqlite3.Error):
                     result["reading"] = {"answer":"Library unavailable. Check the local models and retry."}
+                result=monitor.finish(token,result)
         except sqlite3.Error:
             return self.reply({"error":"Could not access local library storage."},500)
         except (KeyError, TypeError, AttributeError, json.JSONDecodeError):
@@ -111,12 +131,16 @@ class App(BaseHTTPRequestHandler):
         except OSError:
             return self.reply({"error":"Local model unavailable. Open Ollama and check qwen3:8b."},503)
         finally:
+            if token is not None and monitor.read()["state"]=="checking":
+                monitor.finish(token,{"paused":True})
             lock.release()
         self.reply(result)
 
 
 if __name__ == "__main__":
     server = ThreadingHTTPServer(("127.0.0.1",8765),App)
+    dashboard=admin.start(monitor.read)
+    print("Privacy monitor at http://"+admin.HOST,flush=True)
     print("Local coach running at http://"+HOST, flush=True)
     if "--open" in sys.argv:
         webbrowser.open("http://"+HOST)

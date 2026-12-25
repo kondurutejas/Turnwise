@@ -28,6 +28,8 @@ regex==2026.12.23
 requests==2.34.2
 scipy==1.18.1
 setuptools==84.2.1
+sherpa-onnx-core==2.0.4
+sherpa_onnx==2.0.4
 sympy==1.14.0
 tiktoken==0.14.0
 torch==2.16.0

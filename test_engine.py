@@ -46,5 +46,5 @@ class Tests(unittest.TestCase):
     def test_gate(self,m):
         for scope in ("uncertain","private"):
             m.return_value={"done_reason":"stop","message":{"content":'{"scope":"'+scope+'"}'}}
-            self.assertEqual(evaluate("Sales","Employee: Hello"),{"paused":True})
+            self.assertEqual(evaluate("Sales","Employee: Hello"),{"paused":True,"state":scope})
         self.assertEqual(m.call_count,2)
