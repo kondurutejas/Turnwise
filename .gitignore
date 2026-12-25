@@ -12,3 +12,6 @@ training/runs/
 .speech/
 speech/models/
 speech/local/
+
+.tools/
+mobile_state/

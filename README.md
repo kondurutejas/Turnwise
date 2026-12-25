@@ -1,3 +1,7 @@
+# Turnwise — Phase 6 · Speaker separation and privacy
+
+[Employee coach](http://127.0.0.1:8765/) · [Admin status only](http://127.0.0.1:8766/) · [Privacy guide and demo](speech/PRIVACY.md)
+
 # Turnwise — Phase 5 · Local speech recognition
 
 Open the [coach](http://127.0.0.1:8765/) and choose **Load sales demo** to try a bilingual work excerpt. See the [audio guide](speech/README.md) for importing, labeling and correcting recordings.

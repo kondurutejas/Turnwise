@@ -1,3 +1,5 @@
+**Phase 6 update** · Follow [the speaker and privacy guide](PRIVACY.md) for the additional models required at startup, privacy controls and automatic speaker labels. Playback is gated by privacy screening.
+
 # Turnwise speech input
 
 Open the [coach](http://127.0.0.1:8765/) after starting **Start Coach.command**. Refresh any tab that predates Phase 5.
