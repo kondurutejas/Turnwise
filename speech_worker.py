@@ -73,10 +73,14 @@ def speaker_windows(audio, mode, spans):
             yield a+offset,part,name
 
 
-def transcribe(raw, mode):
-    audio = decode(raw)
-    from diarization import intervals, boundaries
-    spans=boundaries(intervals(audio),len(audio)/RATE)
+def transcribe(raw, mode, live=False):
+    if live:
+        audio=np.frombuffer(raw,dtype="<i2").astype(np.float32)/32768
+        spans=[(0,len(audio)/RATE,"Excerpt")]
+    else:
+        audio = decode(raw)
+        from diarization import intervals, boundaries
+        spans=boundaries(intervals(audio),len(audio)/RATE)
     if not spans:
         return {"blocked":"uncertain"}
     import mlx_whisper
@@ -117,6 +121,6 @@ def transcribe(raw, mode):
 
 if __name__=="__main__":
     try:
-        print(json.dumps(transcribe(sys.stdin.buffer.read(),sys.argv[1])))
+        print(json.dumps(transcribe(sys.stdin.buffer.read(),sys.argv[1],sys.argv[2:]==["live"])))
     except AudioError as exc:
         print(json.dumps({"error":str(exc)}))
