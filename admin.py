@@ -13,7 +13,7 @@ import time
 
 import employee_api as mobile
 from employee_api import Problem
-from engine import GROUPS, ROLES
+from engine import GROUPS, ROLES, report_group
 
 HOST = "127.0.0.1:8766"
 ORIGIN = "http://" + HOST
@@ -108,6 +108,11 @@ class Dashboard:
                 return {}
         if path in ("/listen","/poll","/stop"):
             return self.staff.listening.dashboard(path,key,access,department,data)
+        if path == "/livekit-token":
+            import livekit_audio
+            return livekit_audio.manager_token(self.staff, key, access, data.get("request", ""))
+        if path == "/presence":
+            return self.staff.listening.presence(department)
         if path == "/status":
             state = self.staff.statuses[department] if department else self.staff.monitor.read()["state"]
             return {"state": state if state in ("idle","paused","checking","private","work","uncertain") else "uncertain"}
@@ -178,7 +183,9 @@ class Dashboard:
                 person["counts"][index] += 1
                 if index == 6:
                     for event in json.loads(r["results"]):
-                        person["points"][GROUPS.index(event["group"])] += int(event["points"])
+                        group = report_group(event)
+                        if group in GROUPS:
+                            person["points"][GROUPS.index(group)] += int(event["points"])
         return dict(days=days, people=list(people.values()), today=date.today().isoformat())
 
 
@@ -193,14 +200,15 @@ class Handler(BaseHTTPRequestHandler):
         self.send_header("Content-Length", str(len(body)))
         self.send_header("Cache-Control", "no-store")
         self.send_header("X-Content-Type-Options", "nosniff")
-        self.send_header("Content-Security-Policy", "default-src 'none'; connect-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; frame-ancestors 'none'; form-action 'none'; base-uri 'none'")
+        self.send_header("Content-Security-Policy", "default-src 'none'; connect-src 'self' https://turnwise-ytwycyko.livekit.cloud wss://turnwise-ytwycyko.livekit.cloud; media-src 'self' blob:; script-src 'self'; style-src 'self' 'unsafe-inline'; frame-ancestors 'none'; form-action 'none'; base-uri 'none'")
         self.end_headers()
         self.wfile.write(body)
 
     def do_GET(self):
         if self.headers.get("Host") != getattr(self.server,"host_header",HOST):
             return self.send({}, 403)
-        files = {"/": ("admin.html", "text/html"), "/admin.js": ("admin.js", "text/javascript")}
+        files = {"/": ("admin.html", "text/html"), "/admin.js": ("admin.js", "text/javascript"),
+                 "/admin_livekit.bundle.js": ("admin_livekit.bundle.js", "text/javascript")}
         if self.path not in files:
             return self.send({}, 404)
         filename, mime = files[self.path]
@@ -226,6 +234,8 @@ class Handler(BaseHTTPRequestHandler):
             return self.send({"error": "Check the fields and date."}, 400)
         except sqlite3.Error:
             return self.send({"error": "Employee database unavailable."}, 503)
+        except RuntimeError:
+            return self.send({"error": "LiveKit setup is incomplete on the Mac."}, 503)
         self.send(result)
 
 

@@ -3,6 +3,31 @@ import json
 import os
 from pathlib import Path
 import subprocess
+import threading
+import select
+
+_worker=None
+_worker_lock=threading.Lock()
+
+def live_result(raw):
+    global _worker
+    with _worker_lock:
+        if _worker is None or _worker.poll() is not None:
+            _worker=subprocess.Popen([str(PYTHON),str(ROOT/"speech_worker.py"),"serve"],
+                cwd=ROOT, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
+                env={**os.environ,"HF_HUB_OFFLINE":"1","TRANSFORMERS_OFFLINE":"1",
+                     "HF_HUB_DISABLE_TELEMETRY":"1","PYTHONNOUSERSITE":"1"})
+        try:
+            _worker.stdin.write(len(raw).to_bytes(4,"big")+raw)
+            _worker.stdin.flush()
+            if not select.select([_worker.stdout],[],[],24)[0]:
+                raise ValueError("Speech timeout")
+            return json.loads(_worker.stdout.readline())
+        except (OSError, ValueError):
+            _worker.kill()
+            _worker.wait()
+            _worker=None
+            raise
 
 ROOT = Path(__file__).resolve().parent
 PYTHON = ROOT/".speech/bin/python"
@@ -23,9 +48,14 @@ def run(raw,mode,live=False):
         raise ValueError("Select a nonempty audio file up to 50 MB.")
     if not ready():
         raise ValueError("Local speech model missing. See speech/README.md.")
+    if live and mode=="mixed" and len(raw) in (*range(57600,64001,640),*range(115200,128001,640),*range(172800,192001,640),80000,256000):
+        data=live_result(raw)
+        if "error" in data:
+            raise ValueError(data["error"])
+        return data
     try:
         result = subprocess.run([str(PYTHON),str(ROOT/"speech_worker.py"),mode] + (["live"] if live else []),
-            cwd=ROOT, input=raw, capture_output=True, timeout=14 if live else 900,
+            cwd=ROOT, input=raw, capture_output=True, timeout=24 if live else 900,
             env={**os.environ,"HF_HUB_OFFLINE":"1","HF_HUB_DISABLE_TELEMETRY":"1",
                  "TRANSFORMERS_OFFLINE":"1","PYTHONNOUSERSITE":"1"}, check=True)
         data = json.loads(result.stdout)

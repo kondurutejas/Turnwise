@@ -20,7 +20,7 @@ Open [Training data](http://127.0.0.1:8765/training) after launching Start Coach
 - Use only work conversations cleared for training. Remove names, contacts, account IDs, identifying details and private content from all fields before entry. The simple checks do not anonymize data. Avoid identifying scenario IDs.
 - Keep the context needed to interpret the employee’s words. Never penalize a customer’s behavior, quoted criticism, dialect or reasonable disagreement. Mark **Neutral** when none of the rules apply. Add separate annotations for distinct supported actions. Use one issue per turn.
 - Keep related conversations, translations and paraphrases together. Duplicate checks cannot recognize independently labeled paraphrases. When possible, separate speakers across splits. Recheck turn numbers after editing.
-- The initial split has 24 train, 3 validation and 3 test scenarios (72, 9 and 9 records). The small test set covers only role skills. Before judging accuracy, expand it with independent neutral and negative cases, longer exchanges and locally reviewed language variation.
+- The initial split has 24 train, 3 validation and 3 test scenarios (72, 9 and 9 records). The small test set covers only technical savviness. Before judging accuracy, expand it with independent neutral and negative cases, longer exchanges and locally reviewed language variation.
 - Save a previously approved record as a draft to revoke its approval. Re-export after changes. Old downloads are separate copies.
 
 ## Local files

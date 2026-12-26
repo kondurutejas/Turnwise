@@ -5,10 +5,10 @@
   "impatience": ["Issues", -3, "Show irritation at a request for help or repetition.", "Offer another explanation without mentioning how many times you explained it."],
   "dismissal": ["Issues", -5, "Reject a reasonable concern with explicit disrespect or blame.", "Acknowledge the difficulty and offer one practical next step."],
   "insult": ["Issues", -10, "Direct a personal insult at another participant.", "Describe the problem without judging the person."],
-  "discovery": ["Role skills", 5, "Ask about budget, needs or constraints to guide a recommendation.", "Ask which constraint matters most before offering a plan.", "Sales"],
-  "objection": ["Role skills", 7, "Respond to a stated objection with a specific relevant option or tradeoff.", "Connect an alternative to the buyer’s stated priority.", "Sales"],
-  "diagnosis": ["Role skills", 5, "Ask a targeted question to isolate a reported fault.", "Ask what changed or which error appeared.", "Support"],
-  "resolution": ["Role skills", 7, "Give actionable troubleshooting steps and a way to verify success.", "Explain how the customer can tell whether the fix worked.", "Support"],
-  "debugging": ["Role skills", 5, "Propose a test of a concrete technical hypothesis.", "State the hypothesis and what result would confirm it.", "Engineering"],
-  "tradeoff": ["Role skills", 7, "Compare specific design choices and their engineering costs.", "Compare alternatives using a measurable constraint.", "Engineering"]
+  "discovery": ["Technical savviness", 5, "Ask about a specific technical requirement such as concurrent users, system compatibility, integrations or capacity. Budget or delivery questions alone do not qualify.", "Ask which systems must integrate or how many people need simultaneous access.", "Sales"],
+  "objection": ["Technical savviness", 7, "Explain a technical solution or feature tradeoff that addresses a stated technical limitation. Price, shipping and payment options alone do not qualify.", "Explain how the proposed feature addresses the technical constraint and what limitation remains.", "Sales"],
+  "diagnosis": ["Technical savviness", 5, "Ask a targeted question to isolate a reported fault.", "Ask what changed or which error appeared.", "Support"],
+  "resolution": ["Technical savviness", 7, "Give actionable troubleshooting steps and a way to verify success.", "Explain how the customer can tell whether the fix worked.", "Support"],
+  "debugging": ["Technical savviness", 5, "Propose a test of a concrete technical hypothesis.", "State the hypothesis and what result would confirm it.", "Engineering"],
+  "tradeoff": ["Technical savviness", 7, "Compare specific design choices and their engineering costs.", "Compare alternatives using a measurable constraint.", "Engineering"]
 }

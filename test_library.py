@@ -49,3 +49,24 @@ class LibraryTests(unittest.TestCase):
         lib.ingest("a.md",b"passage")
         m.return_value={"done_reason":"stop","message":{"content":'{"source":"99","answer":"fabricated"}'}}
         self.assertNotIn("source",lib.answer("question"))
+
+    @patch("library.ollama")
+    def test_deductions_need_matching_text(self,model):
+        import json
+        lib.ingest("guide.txt",b"Listen without interrupting. Ask what was unclear.")
+        def report():
+            return lib.ground_issues(dict(scores={"Issues":-3,"Positive":5},events=[
+                dict(points=-3,group="Issues",practice="Listen",criterion="Impatience",
+                     evidence="You asked me to repeat the invoice explanation again."),
+                dict(points=5,group="Positive")]))
+        def response(principle):
+            model.return_value=dict(done_reason="stop",message=dict(content=json.dumps(dict(
+                source="1",principle=principle,improvement="Ask what was unclear."))))
+        response("A fabricated rule.")
+        result=report()
+        self.assertEqual(result["scores"],{"Issues":0,"Positive":5})
+        response("Listen without interrupting.")
+        result=report()
+        self.assertEqual(result["scores"]["Issues"],-3)
+        citation=result["events"][0]["citation"]
+        self.assertEqual((citation["book"],citation["location"]),("guide.txt","Passage 1"))
