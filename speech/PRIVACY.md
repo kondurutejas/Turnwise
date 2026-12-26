@@ -1,22 +1,22 @@
 # Phase 6 · Local speaker and privacy checks
 
-Open **Start Coach.command**, then the [employee coach](http://127.0.0.1:8765/) and the [admin privacy monitor](http://127.0.0.1:8766/) on this Mac. Refresh older tabs. The monitor shows the latest check of this single local coach, not a live microphone or a team directory.
+Open **Start Coach.command**, then the [employee coach](http://127.0.0.1:8765/) and the [team dashboard](http://127.0.0.1:8766/) on this Mac. Sign in with [dashboard credentials](../DASHBOARD.md). The privacy card shows the latest screening result across this Mac.
 
 ## Try both outcomes
 
 1. In the coach click **Load sales demo** and **Transcribe on Mac**. For this demo Speaker 1 is the customer and Speaker 2 is the employee. Confirm both roles. Selecting a role also fills unassigned sections for the same voice. Correct individual labels or use Split if necessary.
-2. Select **Use selected turns** and check the transcript before scoring. The admin view only displays review status.
+2. Select **Use selected turns** and check the transcript before scoring. The privacy card only displays review status.
 3. To simulate a private exchange, replace the transcript with the synthetic lines below and click **Review conversation**.
 
        Colleague: Are you coming to the meeting?
        Employee: మా అమ్మ hospital లో ఉంది.
 
-4. The coach clears the draft and blocks the report. The monitor should say **Personal conversation detected** and **Listening unavailable**. The monitor polls every 1.2 seconds. It stays on the latest result until another review, a manual status change or a server restart.
+4. The coach clears the draft and blocks the report. The monitor should say **Personal conversation** and **Listening is unavailable**. The monitor polls every three seconds. It stays on the latest result until another review, a manual status change or a server restart.
 5. **Pause for privacy** clears the employee view, prevents new review requests and discards late results. A running model call may finish locally. **Resume review** returns to idle. Pausing affects coaching, not the separate library or annotation tools.
 
 ## What stays private
 
-The admin service on port 8766 serves a page and a state value. It does not expose recordings, playback, transcripts, employee scores or identifiers. Both services bind to loopback. This is not access control between people sharing one Mac account. Anyone with access to the employee app or original recordings may still see those materials. Do not expose either service on a network. A multi-user deployment needs separate authenticated employee and admin access.
+The dashboard on port 8766 requires sign-in for team data. It exposes employee accounts and daily work review totals separately from the privacy card. The card has no employee identifiers, recordings, playback or transcripts. Anyone using the same Mac account may read local files, including credentials. Keep these services on loopback.
 
 Use only authorized work excerpts. Remove personal content before importing. The full file must be processed locally to detect sensitive material. No speaker templates or recording history are saved by this workflow. The original file remains where it was. Personal or unclear results withhold the whole review, including work portions. A classifier can make mistakes in either direction. Treat privacy status as advisory, never as employee performance evidence.
 

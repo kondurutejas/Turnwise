@@ -3,6 +3,7 @@ import threading
 import library
 import transcription
 import admin
+import remote
 import employee_api
 import privacy
 import dataset
@@ -140,9 +141,10 @@ class App(BaseHTTPRequestHandler):
 
 if __name__ == "__main__":
     server = ThreadingHTTPServer(("127.0.0.1",8765),App)
-    dashboard=admin.start(monitor.read)
     employees=employee_api.start(lock,monitor)
-    print("Privacy monitor at http://"+admin.HOST,flush=True)
+    dashboard=admin.start(employees.employees)
+    remote.start(employees.employees,dashboard.dashboard)
+    print("Team dashboard at http://"+admin.HOST,flush=True)
     print("Local coach running at http://"+HOST, flush=True)
     if "--open" in sys.argv:
         webbrowser.open("http://"+HOST)

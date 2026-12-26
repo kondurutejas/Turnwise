@@ -16,7 +16,7 @@ def ready():
         ("turbo/config.json","turbo/weights.safetensors","large/config.json","large/weights.npz"))
 
 
-def run(raw,mode):
+def run(raw,mode,live=False):
     if mode not in MODES:
         raise ValueError("Select English, Telugu, mixed or auto.")
     if not 0 < len(raw) <= LIMIT:
@@ -24,8 +24,8 @@ def run(raw,mode):
     if not ready():
         raise ValueError("Local speech model missing. See speech/README.md.")
     try:
-        result = subprocess.run([str(PYTHON),str(ROOT/"speech_worker.py"),mode],
-            cwd=ROOT, input=raw, capture_output=True, timeout=900,
+        result = subprocess.run([str(PYTHON),str(ROOT/"speech_worker.py"),mode] + (["live"] if live else []),
+            cwd=ROOT, input=raw, capture_output=True, timeout=14 if live else 900,
             env={**os.environ,"HF_HUB_OFFLINE":"1","HF_HUB_DISABLE_TELEMETRY":"1",
                  "TRANSFORMERS_OFFLINE":"1","PYTHONNOUSERSITE":"1"}, check=True)
         data = json.loads(result.stdout)
