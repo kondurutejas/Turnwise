@@ -2,16 +2,7 @@
 const $ = id => document.getElementById(id);
 const nav = [...document.querySelectorAll('nav button')];
 let token='', admin=false, page=0, report=null, serial=0, editing=false;
-const labels=['Employee','Current role','Reviews','Positive','Issues','Role skills','Net points'];
-const states={
- idle:['Ready for a review','No screening is in progress.'],
- paused:['Privacy pause','The Mac is blocking new reviews.'],
- checking:['Checking privacy','Screening a submitted excerpt in this view.'],
- private:['Personal conversation','Listening is unavailable. This excerpt was excluded from scoring.'],
- uncertain:['Review blocked','Work context could not be confirmed. No points recorded.'],
- work:['Work excerpt cleared','The latest excerpt passed the privacy check.'],
- offline:['Status unavailable','Check the connection to Turnwise.']
-};
+const labels=['Employee','Current role','Reviews','Positive','Issues','Technical savviness','Net points'];
 for(let i=0;i<26;i++){
  const path=document.createElementNS('http://www.w3.org/2000/svg','path');
  path.setAttribute('d',`M-10 ${30+4*i} C120 ${-20+i*8} 165 ${245-i*6} 310 ${90+i*3} S455 ${28+6*i} 520 ${45+4*i}`);
@@ -24,12 +15,13 @@ function notice(message=''){
  $('notice').hidden=!message;$('notice').textContent=message;
 }
 function clearSession(){
+ presence={};
  endLive();
  token='';admin=false;report=null;serial++;page=0;
  $('desk').hidden=true;$('entry').hidden=false;$('editor').close();
  for(const id of ['stats','rows','head','chart']) $(id).replaceChildren();
  for(const id of ['search','date','role']) $(id).value='';
- $('signin').reset();$('person').reset();notice();privacy('offline');
+ $('signin').reset();$('person').reset();notice();
 }
 async function api(path,body={}){
  const current=token;
@@ -56,21 +48,31 @@ function submit(id,fn){
 submit('signin',async data=>{
  const result=await api('login',data);
  token=result.token;admin=result.access==='admin';$('access').textContent=admin?'Admin':result.department+' manager';
- $('scope').textContent=admin?'Mac privacy status':result.department+' privacy status';
  $('signin').reset();$('desk').hidden=false;$('entry').hidden=true;
- select(location.hash==='#employees'?1:0);poll();await load();
+ select(0);poll();await load();
 });
 $('logout').onclick=()=>{api('logout').catch(()=>{});clearSession()};
-function privacy(value){
- const [state,detail]=states[value]||states.uncertain;
- $('privacy').dataset.alert=['private','uncertain','paused','offline'].includes(value);
- $('state').textContent=state;$('detail').textContent=detail;
+let presence={};
+function updatePresence(){
+ for(const cell of document.querySelectorAll('#rows [data-employee]')){
+  const id=cell.dataset.employee;
+  const online=Object.hasOwn(presence,id);
+  const badge=cell.querySelector('span');
+  badge.textContent=online?'Online':'Offline';
+  badge.className=online?'pill':'pill disabled';
+  const button=cell.querySelector('button');
+  button.disabled=!online || !presence[id] || cell.dataset.disabled==='1';
+  button.title=online && !presence[id]?'Live listening unavailable':'';
+ }
 }
 let polling=false;
 async function poll(){
  if(!token||polling)return;
  polling=true;
- try{privacy((await api('status')).state)}catch{privacy('offline')}finally{polling=false}
+ try{
+  presence=await api('presence');
+  updatePresence();
+ }catch{presence={};updatePresence()}finally{polling=false}
 }
 setInterval(poll,3000);
 async function load(message=''){
@@ -80,22 +82,26 @@ async function load(message=''){
  try{
   const result=await api('report',{day:$('date').value});
   if(id!==serial)return;
+  if(!message && JSON.stringify(report)===JSON.stringify(result))return;
   report=result;$('date').value=result.days[6];$('date').max=result.today;
   render();notice(message);
  }catch(e){
   if(id===serial){report=null;render();notice('Report unavailable. '+e.message)}
  }
 }
-setInterval(()=>{if(!document.hidden&&token&&!$('editor').open)load()},30000);
+setInterval(()=>{if(!document.hidden&&token&&!$('editor').open)load()},4000);
 function select(i){
  page=i;
  nav.forEach((n,k)=>n.setAttribute('aria-current',i===k));
- $('title').textContent=['Team overview','Employees','Daily reports'][i];
- $('subtitle').textContent=['Communication feedback from submitted work reviews.',admin?'Manage employee access and job roles.':'View team roles and account access.','Daily rubric totals for the selected team.'][i];
- $('date').hidden=i===1;$('search').hidden=i!==1;$('add').hidden=i!==1||!admin;
- $('export').hidden=i!==2;$('stats').hidden=i===1;$('overview').hidden=i!==0;
- $('tableTitle').textContent=['Employee performance','Team directory','Daily breakdown'][i];
- $('foot').textContent=i===1?'Disabling access keeps past reviews. Account changes end existing mobile sessions.':'Net points combine positive, issue and role skill points. Dashes mean no reviews. Scores reflect review volume and AI estimates. Verify them with employees before drawing conclusions.';
+ const performance=i===0;
+ $('title').textContent=nav[i].textContent;
+ $('search').hidden=!performance;
+ $('add').hidden=!performance||!admin;
+ $('export').hidden=performance;
+ $('stats').hidden=performance;
+ $('overview').hidden=!performance;
+ $('tableTitle').textContent=performance?'Employees':'Daily breakdown';
+ $('foot').textContent=performance?'Session scores update automatically for screened work speech. Nearby voices may affect scores. Review before using them for feedback.':'Net points include positive points, issue deductions and technical savviness. A dash means no reviews.';
  notice();render();
 }
 nav.forEach((n,i)=>n.onclick=()=>{select(i);load()});
@@ -103,7 +109,7 @@ $('role').onchange=render;$('search').oninput=render;
 $('date').onchange=()=>{if($('date').checkValidity())load();else $('date').value=report?.days[6]||''};
 function filtered(){
  const q=$('search').value.trim().toLowerCase();
- return report.people.filter(p=>(!$('role').value||p.role===$('role').value)&&(page!==1||(p.name+' '+p.username).toLowerCase().includes(q)));
+ return report.people.filter(p=>(!$('role').value||p.role===$('role').value)&&(page!==0||(p.name+' '+p.username).toLowerCase().includes(q)));
 }
 const sum=values=>values.reduce((a,b)=>a+b,0);
 const fmt=(day,options={month:'short',day:'numeric'})=>new Date(day+'T12:00:00').toLocaleDateString('en-US',options);
@@ -116,7 +122,7 @@ function render(){
  const totals=days.map((_,i)=>sum(people.map(p=>p.counts[i])));
  const points=[0,1,2].map(i=>sum(people.map(p=>p.points[i])));
  const count=totals[6], reviewed=people.filter(p=>p.counts[6]).length;
- const metrics=[['Work reviews',count,reviewed+(reviewed===1?' employee reviewed':' employees reviewed')],['Positive points',signed(points[0]),'Communication'],['Issue points',signed(points[1]),'Deductions'],['Role skills',signed(points[2]),'Job-specific points']];
+ const metrics=[['Work reviews',count,reviewed+(reviewed===1?' employee reviewed':' employees reviewed')],['Positive points',signed(points[0]),'Communication'],['Issue points',signed(points[1]),'Deductions'],['Technical savviness',signed(points[2]),'Technical problem-solving']];
  metrics.forEach(([name,value,note],i)=>{
   const card=el('div','','stat');card.append(el('span',name),el('b',!count&&i?'—':value),el('small',note));$('stats').append(card)
  });
@@ -126,38 +132,40 @@ function render(){
   const col=el('div','','day');col.title=fmt(days[i])+' · '+n+' reviews';
   col.append(el('span',n),bar,el('small',fmt(days[i],{weekday:'short'})));$('chart').append(col)
  });
- $('reportDay').textContent=page===1?people.length+' accounts':fmt(days[6],{dateStyle:'long'});
+ const performance=page===0;
+ $('reportDay').textContent=performance?people.length+' employees':fmt(days[6],{dateStyle:'long'});
  const header=el('tr','');
- for(const name of page===1?['Employee','Live audio','Department','Job role','Access',...(admin?['Actions']:[])]:[labels[0],'Live audio',...labels.slice(1)])header.append(el('th',name));
+ const columns=performance?['Employee','Live audio',...labels.slice(2),...(admin?['Actions']:[])]:labels;
+ for(const name of columns)header.append(el('th',name));
  $('head').append(header);
  for(const p of people){
   const row=el('tr',''), name=el('td','');
   name.append(el('strong',p.name),el('small',p.username));row.append(name);
-  const audioCell=el('td','');
-  const button=el('button','Listen','primary');
-  button.disabled=!!p.disabled;
-  button.setAttribute('aria-label','Listen to '+p.name);
-  button.onclick=()=>listen(p);
-  audioCell.append(button);
-  row.append(audioCell);
-  if(page===1)row.append(el('td',p.department));row.append(el('td',p.role));
-  if(page===1){
-   const status=el('td','');status.append(el('span',p.disabled?'Disabled':'Enabled',p.disabled?'pill disabled':'pill'));row.append(status);
+  if(performance){
+   name.append(el('small',p.department===p.role?p.role:p.department+' · '+p.role));
+   const audioCell=el('td','');
+   const button=el('button','Listen','primary');
+   button.disabled=!!p.disabled;
+   button.setAttribute('aria-label','Listen to '+p.name);
+   button.onclick=()=>listen(p);
+   audioCell.dataset.employee=p.username;
+   audioCell.dataset.disabled=String(p.disabled);
+   audioCell.append(el('span','Offline','pill disabled'),button);
+   row.append(audioCell);
+   row.append(el('td',p.counts[6]));
+   for(const n of [...p.points,sum(p.points)]) row.append(el('td',p.counts[6]?signed(n):'—'));
    if(admin){
-    const controls=el('td',''), edit=el('button','Edit'), toggle=el('button',p.disabled?'Enable':'Disable');
+    const controls=el('td',''), edit=el('button','Edit');
     edit.onclick=()=>editor(p);
-    toggle.onclick=async()=>{
-     if(!confirm(toggle.textContent+' access for '+p.name+' ('+p.username+')?'))return;
-     try{await api(p.disabled?'enable':'disable',{username:p.username});await load('Account access updated.')}catch(e){notice(e.message)}
-    };
-    controls.append(edit,toggle);row.append(controls);
+    controls.append(edit);row.append(controls);
    }
   }else{
-   row.append(el('td',p.counts[6]));
+   row.append(el('td',p.role),el('td',p.counts[6]));
    for(const n of [...p.points,sum(p.points)]) row.append(el('td',p.counts[6]?signed(n):'—'));
   }
   $('rows').append(row);
  }
+ updatePresence();
  if(!people.length){
   const row=el('tr',''),cell=el('td','No employees match this view.','muted');
   cell.colSpan=header.children.length;row.append(cell);$('rows').append(row);
@@ -200,7 +208,7 @@ function endLive(message=''){
  if(!call)return;
  clearTimeout(call.timer);
  clearTimeout(call.watchdog);
- call.context.close().catch(()=>{});
+ call.audio?.disconnect().catch(()=>{});
  if(call.request && token)api('stop',{request:call.request}).catch(()=>{});
  if(message)notice(message);
 }
@@ -209,18 +217,22 @@ document.addEventListener('visibilitychange',()=>{if(document.hidden)endLive()})
 window.addEventListener('pagehide',()=>endLive());
 async function listen(person){
  if(live){notice('Stop the current request before choosing another employee.');return}
- const call={context:new AudioContext()};
+ const call={};
  live=call;
  $('live').hidden=false;
  $('who').textContent=person.name+' · '+person.username;
- $('signal').textContent='Requesting consent…';
+ $('signal').textContent='Connecting…';
  try{
-  await call.context.resume();
-  if(call!==live)return;
   const result=await api('listen',{username:person.username});
   if(call!==live){await api('stop',result);return}
   call.request=result.request;
   pollAudio(call);
+  const access=await api('livekit-token',{request:call.request});
+  if(call!==live){await api('stop',{request:call.request});return}
+  call.audio=await window.TurnwiseAudio.connect(access.url,access.token,state=>{
+   if(live===call)$('signal').textContent=state;
+  });
+  if(live!==call)await call.audio.disconnect();
  }catch(e){if(call===live)endLive(e.message)}
 }
 async function pollAudio(call){
@@ -229,24 +241,10 @@ async function pollAudio(call){
   const data=await api('poll',{request:call.request});
   if(live!==call)return;
   clearTimeout(call.watchdog);
-  if(data.ended){endLive('Request declined, expired or sharing ended.');return}
+  if(data.ended){endLive('Live sharing ended.');return}
   $('signal').textContent=data.state;
-  if(data.state!=='Work audio cleared' && call.source){
-   call.source.stop();call.source=null;
-  }
-  if(data.audio){
-   const bytes=Uint8Array.from(atob(data.audio),c=>c.charCodeAt(0));
-   const pcm=new DataView(bytes.buffer);
-   const buffer=call.context.createBuffer(1,bytes.length/2,16000);
-   const samples=buffer.getChannelData(0);
-   for(let i=0;i<samples.length;i++)samples[i]=pcm.getInt16(i*2,true)/32768;
-   if(call.source)call.source.stop();
-   const source=call.context.createBufferSource();
-   source.buffer=buffer;
-   source.connect(call.context.destination);
-   source.start();
-   call.source=source;
-  }
+  $('signal').title=data.peak==null?'Waiting for microphone data':
+    'Last microphone peak: '+Math.round(100*data.peak/32768)+'%';
   call.timer=setTimeout(()=>pollAudio(call),750);
  }catch(e){if(live===call)endLive(e.message)}
 }

@@ -4,7 +4,7 @@ from engine import RULES, evaluate, parse, score
 
 
 class Tests(unittest.TestCase):
-    turns = parse("Sales","Customer: What?\nEmployee: What is your budget?")
+    turns = parse("Sales","Customer: What?\nEmployee: Which systems need to integrate?")
 
     def event(self, rule="discovery", turn="2"):
         return dict(rule=rule,turn=turn,reason="example",suggestion="example")
@@ -14,8 +14,8 @@ class Tests(unittest.TestCase):
 
     def test_duplicate(self):
         r = self.review(self.event(),self.event())
-        self.assertEqual(r["scores"]["Role skills"],5)
-        self.assertEqual(r["events"][0]["evidence"],"What is your budget?")
+        self.assertEqual(r["scores"]["Technical savviness"],5)
+        self.assertEqual(r["events"][0]["evidence"],"Which systems need to integrate?")
 
     def test_customer(self):
         with self.assertRaises(ValueError):

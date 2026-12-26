@@ -1,0 +1,13 @@
+{
+  "name": "turnwise-dashboard-livekit",
+  "private": true,
+  "scripts": {
+    "build:dashboard-audio": "esbuild admin_livekit.js --bundle --format=iife --outfile=admin_livekit.bundle.js"
+  },
+  "dependencies": {
+    "livekit-client": "^2.16.0"
+  },
+  "devDependencies": {
+    "esbuild": "^0.27.3"
+  }
+}

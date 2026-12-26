@@ -1,3 +1,4 @@
+import 'package:flutter/services.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:turnwise_employee/main.dart';
@@ -12,11 +13,27 @@ class MockApi extends EmployeeApi {
     'name': 'Demo',
     'role': 'Sales',
     'state': state,
+    'sharing': state == 'active',
     'seconds': 0,
     'day': '2026-12-25',
-    'scores': {'Positive': 0, 'Issues': 0, 'Role skills': reviews * 5},
+    'scores': {'Positive': 0, 'Issues': 0, 'Technical savviness': reviews * 5},
     'reviews': reviews,
-    'feedback': [],
+    'feedback': [
+      <String, dynamic>{
+        'title': 'Impatience',
+        'rule': 'impatience',
+        'points': -3,
+        'time': '10:30',
+        'why': 'Frustration',
+        'example': 'Let’s try again',
+        'citation': {
+          'book': 'Guide.pdf',
+          'location': 'PDF page 2',
+          'principle': 'Avoid counting repetitions.',
+          'improvement': 'Try an example.',
+        },
+      },
+    ],
   };
   @override
   Future<Data> send(
@@ -25,6 +42,7 @@ class MockApi extends EmployeeApi {
     Uint8List? audio,
     String? language,
   }) async {
+    if (action == 'start') expect(data?['sharing'], true);
     if (action == 'start' || action == 'resume') state = 'active';
     if (action == 'pause') state = 'paused';
     if (action == 'end') state = 'idle';
@@ -53,7 +71,22 @@ void main() {
     expect(data.length, 32044);
     expect(ByteData.sublistView(data).getUint32(24, Endian.little), 16000);
   });
-  testWidgets('Session, privacy, draft and review', (tester) async {
+  testWidgets('Start and end with automatic background stop', (tester) async {
+    const channel = MethodChannel('com.llfbandit.record/messages');
+    tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(channel, (
+      call,
+    ) async {
+      if (call.method == 'create') {
+        final id = call.arguments['recorderId'];
+        for (final type in ['events', 'eventsRecord']) {
+          tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+            MethodChannel('com.llfbandit.record/$type/$id'),
+            (_) async => null,
+          );
+        }
+      }
+      return call.method == 'hasPermission' ? true : null;
+    });
     final api = MockApi();
     tester.view.physicalSize = const Size(390, 844);
     tester.view.devicePixelRatio = 1;
@@ -69,9 +102,18 @@ void main() {
     }
 
     await tap('Sign in');
-    await tap('Start work session');
-    await tester.enterText(find.byType(TextField), 'Employee: clear me');
-    await tester.pumpAndSettle();
+    expect(find.text('Feedback & books'), findsOneWidget);
+    expect(find.text('Guide.pdf · PDF page 2'), findsOneWidget);
+    expect(find.text('“Avoid counting repetitions.”'), findsOneWidget);
+    expect(find.text('“Try an example.”'), findsOneWidget);
+    expect(find.text('10:30 · -3 points'), findsOneWidget);
+    expect(find.byType(TextField), findsNothing);
+    expect(find.byType(DropdownButton<String>), findsNothing);
+    expect(find.byType(Checkbox), findsNothing);
+    await tap('Start session');
+    expect(find.textContaining('Microphone on'), findsOneWidget);
+    expect(find.text('End session'), findsOneWidget);
+    expect(find.text('Pause for privacy'), findsNothing);
     tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
     tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
     tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.hidden);
@@ -81,20 +123,9 @@ void main() {
     tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
     tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
     await tester.pumpAndSettle();
-    expect(api.state, 'paused');
-    await tap('Resume work');
-    await tap('Pause for privacy');
-    expect(find.text('Privacy paused'), findsOneWidget);
-    await tap('Resume work');
-    expect(find.text('Employee: clear me'), findsNothing);
-    await tester.enterText(
-      find.byType(TextField),
-      'Employee: What is the budget?',
-    );
-    await tester.pumpAndSettle();
-    await tap('Review & save feedback');
-    expect(find.text('+5'), findsOneWidget);
-    await tap('Session');
+    expect(api.state, 'idle');
+    await tap('Start session');
+    expect(find.textContaining('Microphone on'), findsOneWidget);
     await tap('End session');
     expect(api.state, 'idle');
     await tester.pumpWidget(const SizedBox());

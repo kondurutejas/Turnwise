@@ -43,13 +43,13 @@ class EmployeeTests(TestCase):
         with self.assertRaises(a.Problem):
             self.api.analyze(k,"review",sample,None)
         self.api.control(k,"resume")
-        event=dict(rule="discovery",practice="Try a question",points=5,group="Role skills",evidence="SECRET")
+        event=dict(rule="discovery",practice="Try a question",points=5,group="Technical savviness",evidence="SECRET")
         with patch.object(a.engine,"evaluate",return_value={"events":[event]}),patch.object(a.library,"coach"):
             self.api.analyze(k,"review",sample,None)
             with self.assertRaises(a.Problem):
                 self.api.analyze(k,"review",sample,None)
         today=self.api.control(k,"end")
-        self.assertEqual(today["scores"]["Role skills"],5)
+        self.assertEqual(today["scores"]["Technical savviness"],5)
         self.assertNotIn("SECRET",json.dumps(today))
         self.assertEqual(self.api.control(other,"today")["reviews"],0)
 
@@ -66,3 +66,25 @@ class EmployeeTests(TestCase):
         self.api.control(k,"logout")
         with self.assertRaises(a.Problem):
             self.api.control(k,"today")
+
+    def test_employee_reading(self):
+        a.provision("reader","Reader","Sales","fake test only")
+        key=self.api.login(dict(username="reader",password="fake test only"))["token"]
+        events=[dict(rule=rule,group="Issues",points=a.engine.RULES[rule][1],
+                     practice=a.engine.RULES[rule][3],evidence="SECRET") for rule in a.READING]
+        self.api.save_review("reader","no-source",dict(events=events))
+        self.assertEqual(self.api.control(key,"today")["reviews"],0)
+        citation=dict(book="Test.pdf",document="abc",location="PDF page 2",
+                      principle="Show respect.",improvement="Listen carefully.")
+        for event in events:
+            event["citation"]=citation
+        self.api.save_review("reader","reading-test",dict(events=events))
+        with patch.object(a.library,"books",return_value=[]):
+            day=self.api.control(key,"today")
+        self.assertEqual(day["scores"]["Issues"],-18)
+        self.assertEqual(len(day["feedback"]),3)
+        for e in day["feedback"]:
+            self.assertTrue(e["why"] and e["example"] and e["citation"]==citation)
+            self.assertNotIn("guide",e)
+        self.assertNotIn("SECRET",json.dumps(day))
+        self.assertNotIn("Test.pdf",json.dumps(self.api.control(self.keys[0],"today")))
