@@ -15,3 +15,5 @@ speech/local/
 
 .tools/
 mobile_state/
+
+mobile/android/.kotlin/

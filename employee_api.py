@@ -16,6 +16,7 @@ import time
 from contextlib import closing
 
 import engine
+from listening import Listening
 import library
 import privacy
 import transcription
@@ -24,6 +25,7 @@ ROOT = Path(__file__).resolve().parent
 STATE = ROOT / "mobile_state"
 HOST = "127.0.0.1:8767"
 TTL = 8*3600
+DEPARTMENTS = ("Sales", "Support", "Engineering")
 
 
 class Problem(Exception):
@@ -39,9 +41,23 @@ def connect():
     db.executescript("""
         CREATE TABLE IF NOT EXISTS employees (
           username TEXT PRIMARY KEY, name TEXT, role TEXT, salt BLOB, verifier BLOB);
+        CREATE TABLE IF NOT EXISTS assignments (username TEXT PRIMARY KEY, department TEXT NOT NULL);
+        CREATE TABLE IF NOT EXISTS review_scope (username TEXT, request_id TEXT, department TEXT NOT NULL,
+          PRIMARY KEY(username,request_id));
+        CREATE TABLE IF NOT EXISTS disabled (username TEXT PRIMARY KEY);
         CREATE TABLE IF NOT EXISTS reviews (
           username TEXT, request_id TEXT, recorded TEXT, results TEXT,
           PRIMARY KEY(username,request_id));
+        CREATE TRIGGER IF NOT EXISTS record_department AFTER INSERT ON reviews
+        BEGIN
+          INSERT INTO review_scope VALUES(NEW.username, NEW.request_id,
+            (SELECT coalesce(a.department,e.role) FROM employees e LEFT JOIN assignments a USING(username)
+             WHERE e.username=NEW.username));
+        END;
+        CREATE TRIGGER IF NOT EXISTS clean_scope AFTER DELETE ON reviews
+        BEGIN
+          DELETE FROM review_scope WHERE username=OLD.username AND request_id=OLD.request_id;
+        END;
         CREATE INDEX IF NOT EXISTS by_day ON reviews(username,recorded);
     """)
     return db
@@ -51,7 +67,10 @@ def derive(password,salt):
     return hashlib.scrypt(password.encode(),salt=salt,n=2**17,r=8,p=1,maxmem=256*1024**2)
 
 
-def provision(username,name,role,password):
+def provision(username,name,role,password,department=None):
+    department = role if department is None else department
+    if department not in DEPARTMENTS:
+        raise ValueError("Choose a department.")
     if not re.fullmatch(r"[a-z0-9._-]{2,40}",username) or role not in engine.ROLES or not name.strip():
         raise ValueError("Check the employee ID, name and role.")
     if not 12<=len(password)<=128:
@@ -60,6 +79,7 @@ def provision(username,name,role,password):
     with closing(connect()) as db, db:
         db.execute("INSERT INTO employees VALUES(?,?,?,?,?)",
                    (username,name.strip(),role,salt,derive(password,salt)))
+        db.execute("INSERT INTO assignments VALUES(?,?)",(username,department))
 
 
 class Employees:
@@ -68,7 +88,9 @@ class Employees:
         self.compute=compute
         self.monitor=monitor
         self.sessions={}
+        self.listening=Listening(self)
         self.attempts=[]
+        self.statuses=dict.fromkeys(DEPARTMENTS,"idle")
 
     def login(self,data):
         username=data.get("username","").strip().lower()
@@ -81,7 +103,7 @@ class Employees:
             if not isinstance(password,str) or len(password)>128:
                 raise Problem("Invalid login.",401)
             with closing(connect()) as db:
-                user=db.execute("SELECT * FROM employees WHERE username=?",(username,)).fetchone()
+                user=db.execute("SELECT e.*,coalesce(a.department,e.role) AS department FROM employees e LEFT JOIN assignments a USING(username) WHERE username=? AND username NOT IN (SELECT username FROM disabled)",(username,)).fetchone()
             check=derive(password,user["salt"] if user else bytes(16))
             if not user or not hmac.compare_digest(check,user["verifier"]):
                 self.attempts.append(now)
@@ -90,7 +112,7 @@ class Employees:
                 if s["username"]==username or s["expires"]<=now:
                     del self.sessions[k]
             key=secrets.token_urlsafe(32)
-            session=dict(username=username,name=user["name"],role=user["role"],state="idle",
+            session=dict(username=username,name=user["name"],role=user["role"],department=user["department"],state="idle",
                          expires=now+TTL,revision=0,elapsed=0,since=None)
             self.sessions[key]=session
             return dict(token=key,**self.summary(session))
@@ -153,6 +175,7 @@ class Employees:
             token=self.monitor.begin()
             if token is None:
                 raise Problem("The Mac is on privacy pause.",409)
+            self.statuses[s["department"]]="checking"
             if action=="audio":
                 raw=transcription.run(body,mode)
                 if self.monitor.active(token):
@@ -177,6 +200,7 @@ class Employees:
                 if self.session(key)["revision"]!=revision:
                     raise Problem("Review cancelled.",409)
                 result=self.monitor.finish(token,result)
+                self.statuses[s["department"]]=result.get("state","uncertain") if result.get("paused") else "work"
                 if result.get("paused"):
                     return result
                 if action=="audio":
@@ -190,6 +214,8 @@ class Employees:
         finally:
             if token is not None and self.monitor.read()["state"]=="checking":
                 self.monitor.finish(token,{"paused":True})
+            if self.statuses[s["department"]]=="checking":
+                self.statuses[s["department"]]="uncertain"
             self.compute.release()
 
 
@@ -210,16 +236,16 @@ class EmployeeHandler(BaseHTTPRequestHandler):
         api=self.server.employees
         action=self.path.removeprefix("/v1/")
         try:
-            if (self.headers.get("Host")!=HOST or self.headers.get("Origin") or
+            if (self.headers.get("Host")!=getattr(self.server,"host_header",HOST) or self.headers.get("Origin") or
                 self.path!="/v1/"+action or action not in
-                ("login","logout","start","end","pause","resume","today","audio","review")):
+                ("login","logout","start","end","pause","resume","today","audio","review","invitation","accept","decline","stream")):
                 raise Problem("Invalid endpoint.",403)
             auth=self.headers.get("Authorization","")
             token=auth[7:] if auth.startswith("Bearer ") else ""
             if action!="login":
                 with api.guard:
                     api.session(token)
-            audio=action=="audio"
+            audio=action in ("audio","stream")
             if self.headers.get_content_type()!=("application/octet-stream" if audio else "application/json"):
                 raise Problem("Unsupported format.",415)
             size=int(self.headers.get("Content-Length","0"))
@@ -230,7 +256,11 @@ class EmployeeHandler(BaseHTTPRequestHandler):
             if len(raw)!=size:
                 raise Problem("Incomplete upload.")
             data=raw if audio else json.loads(raw)
-            if action=="login":
+            if action=="stream":
+                result=api.listening.screen(token,self.headers.get("X-Request"),raw,self.headers.get("X-Language","mixed"))
+            elif action in ("invitation","accept","decline"):
+                result=api.listening.phone(token,action,data)
+            elif action=="login":
                 result=api.login(data)
             elif action in ("audio","review"):
                 result=api.analyze(token,action,data,self.headers.get("X-Language","mixed"))

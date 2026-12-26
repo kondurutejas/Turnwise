@@ -29,11 +29,21 @@ android {
         versionName = flutter.versionName
     }
 
+    signingConfigs {
+        create("turnwise") {
+            val keys = rootProject.file("../../mobile_state/remote")
+            val secret = keys.resolve("signing-pass")
+            if (secret.isFile) {
+                storeFile = keys.resolve("release.jks")
+                storePassword = secret.readText().trim()
+                keyAlias = "turnwise"
+                keyPassword = storePassword
+            }
+        }
+    }
     buildTypes {
         release {
-            // TODO: Add your own signing config for the release build.
-            // Signing with the debug keys for now, so `flutter run --release` works.
-            signingConfig = signingConfigs.getByName("debug")
+            signingConfig = signingConfigs.getByName("turnwise")
         }
     }
 }

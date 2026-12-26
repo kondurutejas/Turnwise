@@ -1,6 +1,18 @@
+# Turnwise — Phase 9 · Private remote access
+
+See the [NetBird setup and department guide](REMOTE.md) for the signed Android app, manager certificate and device access.
+
+# Turnwise — Phase 8 · Manager and admin dashboard
+
+Run **Open Team Dashboard.command** or open the [dashboard](http://127.0.0.1:8766/). See the [dashboard guide](DASHBOARD.md) for credentials, employee access, analytics, privacy and reports.
+
+# Turnwise — Phase 7 · Employee mobile app
+
+Run **Open Employee App.command** on this Mac. See the [Flutter app guide](mobile/README.md) for employee accounts, privacy controls, feedback and Android USB setup.
+
 # Turnwise — Phase 6 · Speaker separation and privacy
 
-[Employee coach](http://127.0.0.1:8765/) · [Admin status only](http://127.0.0.1:8766/) · [Privacy guide and demo](speech/PRIVACY.md)
+[Employee coach](http://127.0.0.1:8765/) · [Team dashboard](http://127.0.0.1:8766/) · [Privacy guide and demo](speech/PRIVACY.md)
 
 # Turnwise — Phase 5 · Local speech recognition
 

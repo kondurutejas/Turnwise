@@ -1,34 +1,55 @@
-<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Turnwise · Privacy monitor</title>
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Turnwise · Team dashboard</title>
 <style>
-*{box-sizing:border-box}body{margin:0;background:#f4f7f8;font:16px/1.5 -apple-system,BlinkMacSystemFont,Arial,sans-serif;color:#183049}
-header{background:white;border-bottom:1px solid #dbe5e9}nav,main{max-width:890px;margin:auto;padding:22px 6%}nav{display:flex;justify-content:space-between;align-items:center;gap:14px}b{font-size:21px;color:#07695e}
-main{margin-top:5vh}h1{font-size:clamp(28px,4vw,40px);letter-spacing:-1px;margin:0}p,small{color:#52697a}section{background:#fff;border:1px solid #dae4ea;box-shadow:0 5px 16px #233a4606;border-radius:20px;padding:6%;margin:26px 0}
-#icon{display:inline-grid;place-items:center;color:#176557;background:#dff5ef;width:64px;height:64px;border-radius:20px}section[data-state=private] #icon,section[data-state=paused] #icon,section[data-state=uncertain] #icon{background:#fff1db;color:#965511}
-h2{font-size:clamp(22px,3vw,30px);margin:18px 0 4px}strong{display:block;font-size:19px}hr{border:0;border-bottom:1px solid #dce5ec;margin:24px 0 16px}small{font-size:14px}
-</style>
-<header><nav><b>Turnwise</b><small>Admin · Status only</small></nav></header>
-<main><h1>Privacy monitor</h1><p>Latest review on this Mac · No live microphone</p>
-<section aria-live="polite"><div id="icon"><svg viewBox="0 0 24 24" width="34" height="34" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="4" y="10" width="16" height="11" rx="3"/><path d="M7 10V7a5 5 0 0 1 10 0v3M12 14v3"/></svg></div>
-<h2 id="state">Checking status…</h2><strong>Listening unavailable</strong><p id="detail"></p>
-<hr><small>Audio, transcripts, speaker labels and scores are never sent to this dashboard.</small></section>
-<small>Automatic detection can make mistakes. A privacy status is not a performance measure.</small></main>
-<script>
-const copy={
- idle:['No active review','Waiting for an authorized recording or text review.'],
- checking:['Checking privacy','Content stays on the local processing side.'],
- paused:['Privacy pause enabled','The user paused review. New analysis is blocked.'],
- private:['Personal conversation detected','This review was blocked. No score was issued.'],
- uncertain:['Privacy could not be verified','The review was blocked because the content or speaker boundaries were unclear.'],
- work:['Work conversation reviewed','Only the local coach can show the review.'],
- offline:['Status unavailable','The local coach is not responding.']}
-async function update(){
-let state='offline'
-try{const r=await fetch('/state',{cache:'no-store',signal:AbortSignal.timeout(3000)})
-if(r.ok){const data=await r.json();if(Object.hasOwn(copy,data.state))state=data.state}}catch{}
-document.querySelector('section').dataset.state=state
-document.querySelector('#state').textContent=copy[state][0]
-document.querySelector('#detail').textContent=copy[state][1]
-setTimeout(update,1200)}
-update()
-</script></html>
+*{box-sizing:border-box}body{margin:0;background:#f5f7f5;color:#163630;font:15px/1.5 -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;--pine:#103f37;--mint:#b9efce;--muted:#58716b;--line:#dce5df}
+[hidden]{display:none!important}button,input,select{font:inherit;color:inherit;background:white;border:1px solid #cad8d1;border-radius:10px;padding:10px 14px;min-height:44px}button{cursor:pointer;font-weight:600}button:hover{filter:brightness(.95)}button:disabled{opacity:.55}button:focus-visible,select:focus-visible,input:focus{outline:3px solid #67c6a5;outline-offset:2px}
+.primary{background:var(--pine);color:white;border-color:transparent}.brand,.row,.actions,nav{display:flex;align-items:center;gap:12px}.row{justify-content:space-between;flex-wrap:wrap}.actions{flex-wrap:wrap}.brand{font-size:23px;letter-spacing:-1px;font-weight:700}.mark{display:flex;align-items:center;gap:3px;width:36px;height:36px;justify-content:center;background:var(--mint);border-radius:11px}.mark i{width:3px;height:10px;border-radius:5px;background:var(--pine)}.mark i:nth-child(2){height:22px}.mark i:nth-child(3){height:16px}
+h1,h2,p{margin:0}h1{letter-spacing:-1.4px;line-height:1.13;font-size:clamp(30px,4vw,40px)}h2{letter-spacing:-.5px;font-size:20px}p,small,.muted{color:var(--muted)}small{font-size:13px}.eyebrow,th{font-size:11px;text-transform:uppercase;letter-spacing:1.4px;font-weight:700;color:var(--muted)}
+#entry{min-height:100svh;display:grid;place-items:center;padding:26px}.signin{display:grid;grid-template-columns:1fr 1fr;min-width:0;width:min(950px,100%);background:white;border-radius:26px;overflow:hidden;box-shadow:0 16px 60px #0d403711;border:1px solid var(--line)}.poster{background:var(--pine);color:white;position:relative;overflow:hidden;min-height:540px;padding:45px}.poster svg{position:absolute;bottom:0;left:0;width:100%;height:45%}.poster h1{font-size:clamp(38px,4.4vw,54px);letter-spacing:-2px;margin-top:76px}.poster h1 span{color:var(--mint)}.poster small{color:#dcf9eb;position:absolute;bottom:32px}
+form{min-width:0;display:grid;gap:18px}#signin{padding:clamp(28px,5vw,62px);align-content:center}label{font-weight:600;font-size:14px;display:grid;gap:7px}input,select{width:100%;font-size:15px;font-weight:400}form input{min-height:49px}.err{color:#9c3629;font-size:14px}.err:empty{display:none}
+header{background:var(--pine);color:white}header>.row,main{width:min(1160px,92%);margin:auto}header>.row{min-height:78px}nav{gap:5px}header button{background:transparent;border:none;color:#c4dbd4;font-size:14px}header button:hover,nav [aria-current=true]{background:#ffffff18;color:white}#access{text-transform:capitalize;color:var(--mint);font-size:14px}
+main{padding:38px 0 60px;display:grid;grid-template-columns:minmax(0,1fr);gap:22px}.box,.stat{min-width:0;background:white;border:1px solid var(--line);border-radius:17px;padding:22px}.stats{display:grid;grid-template-columns:repeat(4,1fr);gap:15px}.stat:first-child{background:var(--pine);color:white}.stat:first-child small{color:#bcddce}.stat b{font-size:34px;letter-spacing:-1px;display:block;font-variant-numeric:tabular-nums}.stat span{font-weight:600;font-size:14px}.split{display:grid;grid-template-columns:1.6fr 1fr;gap:16px}.status{background:#e4f2eb;display:flex;flex-direction:column;align-items:flex-start;justify-content:space-between;gap:16px}.status[data-alert=true]{background:#fff2df;border-color:#edddc3}.status h2{font-size:23px;margin:5px 0}.shield{width:35px;height:35px;color:#156854}.plot{height:160px;display:flex;gap:3%;align-items:stretch;margin:20px 0 0}.day{flex:1;display:flex;align-items:center;flex-direction:column;justify-content:flex-end;gap:5px;font-size:13px;font-weight:600}.bar{border-radius:6px 6px 2px 2px;background:#8bceaf;width:70%;min-height:3px}.day:last-child .bar{background:#176953}
+.table{overflow:auto;margin:16px -22px -12px}table{border-collapse:collapse;width:100%;text-align:right;white-space:nowrap;font-variant-numeric:tabular-nums}th,td{padding:14px 22px;border-top:1px solid #e7ede9}th{background:#fafbf9;font-size:10px}th:first-child,td:first-child{text-align:left}td small{display:block}td button{font-size:13px;min-height:34px;padding:5px 12px;margin-left:6px}.pill{background:#e3f5e9;color:#21614d;border-radius:30px;font-size:12px;font-weight:600;padding:5px 10px}.disabled{background:#f4ede7;color:#8f5439}#search{max-width:240px}#role{width:auto}#date{width:163px}#notice{background:#e6f1ea;padding:12px;border-radius:10px}dialog{width:min(420px,94%);border:0;border-radius:18px;color:inherit;padding:26px}dialog::backdrop{background:#092a2590}footer{font-size:13px;color:var(--muted)}
+@media(max-width:850px){.stats,.split{grid-template-columns:1fr 1fr}header>.row{padding:14px 0;gap:10px}nav{order:3;width:100%;justify-content:center}.box,.stat{padding:16px}.table{margin:14px -16px -8px}}
+@media(max-width:700px){.signin,.split{grid-template-columns:1fr}.poster{min-height:0;padding:25px}.poster h1,.poster small{display:none}.poster svg{height:100%;left:50%}#entry{padding:14px}.stats{gap:10px}.stat span{font-size:13px}main{padding:24px 0;gap:15px}nav button{padding:7px 10px;font-size:13px}#search{max-width:100%}.brand{font-size:20px}.actions{gap:6px}#date{width:150px}}
+</style></head>
+<body>
+<section id="entry"><div class="signin"><div class="poster">
+<div class="brand"><span class="mark"><i></i><i></i><i></i><i></i></span>Turnwise</div>
+<h1>Team insights.<br><span>Private by<br>design.</span></h1>
+<svg id="wave" aria-hidden="true" viewBox="0 0 480 240" preserveAspectRatio="none"></svg>
+<small>Team workspace &nbsp; / &nbsp; Manager &amp; admin</small></div>
+<form id="signin"><div><h1>Sign in</h1><p>Access your team dashboard.</p></div>
+<label>Username<input name="login" required autocomplete="username" autocapitalize="none"></label>
+<label>Password<input name="password" type="password" required autocomplete="current-password"></label>
+<div class="err" role="alert"></div><button class="primary">Sign in &nbsp; →</button>
+<small>Use your manager or admin credentials. Employee accounts sign in through the mobile app.</small></form></div></section>
+<div id="desk" hidden><header><div class="row"><div class="brand"><span class="mark"><i></i><i></i><i></i><i></i></span>Turnwise</div>
+<nav><button>Overview</button><button>Employees</button><button>Daily reports</button></nav>
+<div class="actions"><span id="access"></span><button id="logout">Sign out</button></div></div></header>
+<main>
+<div class="row"><div><h1 id="title"></h1><p id="subtitle"></p></div>
+<div class="actions"><select id="role" aria-label="Filter by current role"><option value="">All roles</option><option>Sales</option><option>Support</option><option>Engineering</option></select>
+<input type="date" id="date" aria-label="Report date" min="2000-01-01" max="9999-12-30">
+<button class="primary" id="add">+ Add employee</button><button class="primary" id="export">Export CSV ↓</button></div></div>
+<section id="live" hidden class="box row" style="position:sticky;top:8px;z-index:3;background:#103f37;color:white">
+<div><strong id="who"></strong><div role="status" id="signal"></div></div>
+<button style="color:#103f37" id="hangup">Stop listening</button></section>
+<div id="notice" role="status" hidden></div><div class="stats" id="stats"></div>
+<div id="overview" class="split"><section class="box"><div class="row"><h2>Review activity</h2><small id="range"></small></div><div class="plot" id="chart"></div></section>
+<section class="box status" id="privacy"><div class="row" style="width:100%"><span class="eyebrow"><span id="scope">Mac privacy status</span></span><svg class="shield" viewBox="0 0 32 32" fill="none" stroke="currentColor" stroke-width="2"><path d="M16 3L28 8V15Q28 24 16 29Q4 24 4 15V8Z"/><path d="M10 15l4 4 8-8"/></svg></div>
+<div><h2 id="state">Checking connection…</h2><p id="detail"></p></div><small>Latest check only · No audio or transcripts</small></section></div>
+<section class="box"><div class="row"><h2 id="tableTitle"></h2><input type="search" id="search" placeholder="Find name or ID" aria-label="Find employee"><small id="reportDay"></small></div>
+<div class="table"><table><thead id="head"></thead><tbody id="rows"></tbody></table></div></section>
+<footer id="foot"></footer>
+</main></div>
+<dialog id="editor"><form id="person"><h2 id="heading"></h2>
+<label>Employee ID<input name="username" required pattern="[a-zA-Z0-9._\-]{2,40}" autocomplete="off"></label>
+<label>Full name<input name="name" required maxlength="80" autocomplete="off"></label>
+<label>Department<select name="department"><option>Sales</option><option>Support</option><option>Engineering</option></select></label>
+<label>Job role<select name="role"><option>Sales</option><option>Support</option><option>Engineering</option></select></label>
+<label>Passphrase<input name="password" type="password" minlength="12" maxlength="128" autocomplete="new-password"></label>
+<small id="hint"></small><div class="err" role="alert"></div>
+<div class="row"><button type="button" id="cancel">Cancel</button><button class="primary">Save employee</button></div></form></dialog>
+<script src="/admin.js"></script></body></html>
