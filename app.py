@@ -5,6 +5,7 @@ import transcription
 import admin
 import remote
 import employee_api
+import livekit_audio
 import privacy
 import dataset
 import sqlite3
@@ -144,6 +145,7 @@ if __name__ == "__main__":
     employees=employee_api.start(lock,monitor)
     dashboard=admin.start(employees.employees)
     remote.start(employees.employees,dashboard.dashboard)
+    livekit_audio.start(employees.employees)
     print("Team dashboard at http://"+admin.HOST,flush=True)
     print("Local coach running at http://"+HOST, flush=True)
     if "--open" in sys.argv:

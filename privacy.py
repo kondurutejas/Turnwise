@@ -28,6 +28,11 @@ class PrivacyExamples:
             rows.append((label,text,grams))
         self.weights={g: (1+log((1+len(rows))/(1+n)))**2 for g,n in counts.items()}
         self.rows=rows
+        import os
+        self.ranker=None
+        path=Path(__file__).parent/"mobile_state/privacy-ranker.json"
+        if os.environ.get("TURNWISE_MODE")=="cloud" and path.exists():
+            self.ranker=json.loads(path.read_text())
 
     def nearest(self,text):
         query=features(text)
@@ -39,6 +44,12 @@ class PrivacyExamples:
             similarity=sum(self.weights[g] for g in grams & query)/(size*norm(grams))
             if similarity>=0.10:
                 hits.append((similarity,label,example))
+        if self.ranker:
+            # Rank references only. The ranker cannot clear audio.
+            weights=self.ranker["weights"]
+            scores=[sum(weights[g][i] for g in query if g in weights) for i in range(3)]
+            best=self.ranker["labels"][scores.index(max(scores))]
+            hits=[(score*(1.15 if label==best else 1),label,example) for score,label,example in hits]
         return [[label,example] for _,label,example in sorted(hits,reverse=True)[:3]]
 
 

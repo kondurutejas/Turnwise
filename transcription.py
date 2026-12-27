@@ -3,6 +3,7 @@ import json
 import os
 from pathlib import Path
 import subprocess
+import cloud_models
 import threading
 import select
 
@@ -46,6 +47,8 @@ def run(raw,mode,live=False):
         raise ValueError("Select English, Telugu, mixed or auto.")
     if not 0 < len(raw) <= LIMIT:
         raise ValueError("Select a nonempty audio file up to 50 MB.")
+    if cloud_models.ACTIVE:
+        return cloud_models.transcribe(raw,mode,live)
     if not ready():
         raise ValueError("Local speech model missing. See speech/README.md.")
     if live and mode=="mixed" and len(raw) in (*range(57600,64001,640),*range(115200,128001,640),*range(172800,192001,640),80000,256000):
