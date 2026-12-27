@@ -72,7 +72,7 @@ a{color:#09685e;text-decoration:none;font-weight:600}nav a{background:#edf6f4;bo
 <small id="note">Use authorized work excerpts only. Remove personal details before pasting. The app saves no transcript history.</small>
 </section>
 <section><div class="row"><h2>Coaching report</h2><small>Draft · Points</small></div>
-<div class="tiles"><div>Positive<b>—</b></div><div>Issues<b>—</b></div><div>Role skills<b>—</b></div></div>
+<div class="tiles"><div>Positive<b>—</b></div><div>Issues<b>—</b></div><div>Technical savviness<b>—</b></div></div>
 <div id="result" aria-live="polite"></div>
 </section></div>
 <footer>Local processing · AI can misread context. Verify each observation with the employee before using it. Role points reflect observed actions, not a proficiency rating.</footer>
@@ -141,7 +141,7 @@ $('#pause').onclick=async()=>{
 }
 function show(data){
 if(data.paused)return block(data.state)
-document.querySelectorAll('.tiles b').forEach((b,i)=>b.textContent=signed(data.scores[['Positive','Issues','Role skills'][i]]))
+document.querySelectorAll('.tiles b').forEach((b,i)=>b.textContent=signed(data.scores[['Positive','Issues','Technical savviness'][i]]))
 report.replaceChildren()
 if(!data.events.length)return empty('No matching behaviors','No clear examples matched the current rules. Zero points do not imply poor performance.')
 if(data.reading)reading(report,data.reading)
@@ -152,6 +152,7 @@ add(card,'h3',e.rule[0].toUpperCase()+e.rule.slice(1)+'  '+signed(e.points))
 add(card,'blockquote',e.evidence)
 add(card,'p',e.reason)
 add(card,'strong','Try next time')
+if(e.citation)add(card,'p',e.citation.book+' · '+e.citation.location+' — “'+e.citation.principle+'”')
 add(card,'p',e.suggestion)
 let d=add(card,'details','');add(d,'summary','Scoring rule & practice');add(d,'p',e.criterion);add(d,'p',e.practice)
 }}
