@@ -3,6 +3,7 @@ import 'dart:io';
 import 'dart:typed_data';
 
 import 'remote.dart';
+import 'cloud_pin.dart';
 
 bool isVpnAddress(String value) {
   final address = InternetAddress.tryParse(value);
@@ -14,14 +15,22 @@ bool isVpnAddress(String value) {
       address.rawAddress[1] <= 127;
 }
 
-HttpClient privateClient() {
-  final trust = SecurityContext(withTrustedRoots: false);
-  final pem =
-      '-----BEGIN CERTIFICATE-----\n${RegExp(r".{1,64}").allMatches(mobileCertificate).map((m) => m[0]).join("\n")}\n-----END CERTIFICATE-----\n';
-  trust.setTrustedCertificatesBytes(
-    Platform.isIOS ? base64Decode(mobileCertificate) : utf8.encode(pem),
-  );
-  return HttpClient(context: trust);
+HttpClient privateClient(String server) {
+  final expectedAddress = cloudHost.isEmpty ? '100.75.95.215' : cloudHost;
+  if (server != expectedAddress) {
+    throw ApiFailure('This build is paired with Mac $expectedAddress.');
+  }
+  // Pin the exact leaf certificate without importing it into the iOS trust store.
+  final client = HttpClient(context: SecurityContext(withTrustedRoots: false));
+  client.badCertificateCallback = (certificate, host, port) {
+    final now = DateTime.now();
+    return host == expectedAddress &&
+        port == 9443 &&
+        !now.isBefore(certificate.startValidity) &&
+        now.isBefore(certificate.endValidity) &&
+        base64Encode(certificate.der) == (cloudHost.isEmpty ? mobileCertificate : cloudCertificate);
+  };
+  return client;
 }
 
 typedef Data = Map<String, dynamic>;
@@ -44,14 +53,19 @@ class EmployeeApi {
     Uint8List? audio,
     String? language,
   }) async {
+    if (cloudHost.isNotEmpty) {
+      if (cloudCertificate.isEmpty) throw ApiFailure('Server pairing incomplete.');
+      server = cloudHost;
+    }
     final remote = server.isNotEmpty;
-    if (remote && !isVpnAddress(server)) {
+    if (remote && cloudHost.isEmpty && !isVpnAddress(server)) {
       throw ApiFailure('Enter the Mac’s NetBird IPv4 address.');
     }
-    final client = (remote ? privateClient() : HttpClient())
-      ..connectionTimeout = const Duration(seconds: 12)
-      ..findProxy = (_) => 'DIRECT';
+    HttpClient? client;
     try {
+      client = (remote ? privateClient(server) : HttpClient())
+        ..connectionTimeout = const Duration(seconds: 12)
+        ..findProxy = (_) => 'DIRECT';
       final request = await client.postUrl(
         Uri.parse(
           remote
@@ -60,8 +74,14 @@ class EmployeeApi {
         ),
       );
       request.followRedirects = false;
-      if (action == 'stream') {
-        request.headers.set('X-Request', liveRequest);
+      if (action == 'stream' || action == 'session-audio') {
+        if (liveRequest.isNotEmpty)
+          request.headers.set('X-Request', liveRequest);
+        if (action == 'session-audio')
+          request.headers.set(
+            'X-Block',
+            DateTime.now().microsecondsSinceEpoch.toString(),
+          );
       }
       if (token.isNotEmpty) {
         request.headers.set('Authorization', 'Bearer $token');
@@ -74,7 +94,15 @@ class EmployeeApi {
       request.contentLength = bytes.length;
       request.add(bytes);
       final response = await request.close().timeout(
-        Duration(seconds: ['audio', 'review'].contains(action) ? 950 : 15),
+        Duration(
+          seconds: ['audio', 'review'].contains(action)
+              ? 950
+              : action == 'session-audio'
+              ? 120
+              : action == "stream"
+              ? 40
+              : 15,
+        ),
       );
       final result =
           jsonDecode(await response.transform(utf8.decoder).join()) as Data;
@@ -93,12 +121,12 @@ class EmployeeApi {
       );
     } on ApiFailure {
       rethrow;
-    } catch (_) {
+    } catch (error) {
       throw ApiFailure(
-        'Cannot reach Turnwise. Check the Mac, NetBird and the device connection.',
+        'Connection failed (${error.runtimeType}). Check the Turnwise server connection.',
       );
     } finally {
-      client.close(force: true);
+      client?.close(force: true);
     }
   }
 }
