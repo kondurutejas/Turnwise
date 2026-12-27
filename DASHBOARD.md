@@ -23,6 +23,6 @@ Protect these files. Anyone with this Mac user account can read the credentials.
 
 ## Reading the results
 
-Only saved employee app reviews count. The standalone web coach has no employee identity. Issue points are signed deductions. Net points add positive, issue and role skill points. A dash means no reviews. A zero can mean a review with no points. More reviews can generate more points. Discuss examples with employees and check AI errors before drawing conclusions.
+Only saved employee app reviews count. The standalone web coach has no employee identity. Issue points are signed deductions. Net points add positive, issue and technical savviness points. A dash means no reviews. A zero can mean a review with no points. More reviews can generate more points. Discuss examples with employees and check AI errors before drawing conclusions.
 
 The privacy card polls every three seconds for the latest screening state across this Mac for admins or within the assigned department for managers. It does not identify a speaker, expose a microphone or show the contents of any conversation. Personal and uncertain results block scoring. The card stays on the last result until another check, a Mac privacy change or restart. A mobile employee's local pause is separate. The status is advisory and should never be used as performance evidence.

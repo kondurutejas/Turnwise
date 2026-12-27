@@ -1,0 +1,20 @@
+[Unit]
+Description=Turnwise cloud relay
+After=network-online.target
+Wants=network-online.target
+[Service]
+User=turnwise
+WorkingDirectory=/srv/turnwise
+EnvironmentFile=/etc/turnwise-ai.env
+Environment=TURNWISE_MODE=cloud
+ExecStart=/srv/turnwise/.venv/bin/python -B cloud_server.py
+Restart=on-failure
+RestartSec=10
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+NoNewPrivileges=true
+ReadWritePaths=/srv/turnwise/mobile_state /srv/turnwise/knowledge
+UMask=0077
+[Install]
+WantedBy=multi-user.target

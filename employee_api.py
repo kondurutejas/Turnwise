@@ -82,6 +82,22 @@ def provision(username,name,role,password,department=None):
         db.execute("INSERT INTO assignments VALUES(?,?)",(username,department))
 
 
+# Curated reading supports practice. Point values come from the Turnwise rubric.
+READING = {
+    "impatience": ("Impatience", "The response showed frustration when someone needed help or another explanation.",
+        "Let’s try an example. Which step should we go through together?"),
+    "dismissal": ("Dismissing a concern", "The response dismissed a concern with disrespect or blame.",
+        "I understand why that matters. Let’s check the details together."),
+    "insult": ("Personal insult", "The response attacked a person instead of describing the problem.",
+        "The figures don’t match. Can we check the last entry together?")
+}
+
+
+def coaching(rule):
+    title,why,example=READING[rule]
+    return dict(title=title,why=why,example=example)
+
+
 class Employees:
     def __init__(self, compute, monitor):
         self.guard=threading.RLock()
@@ -133,13 +149,23 @@ class Employees:
                             (s["username"],day+"%")).fetchall()
         for row in rows:
             for e in json.loads(row["results"]):
+                e["group"] = engine.report_group(e)
+                if e["group"] not in totals:
+                    continue
                 totals[e["group"]]+=e["points"]
+                if e["points"]<0 and e["rule"] in READING:
+                    e.update(coaching(e["rule"]))
+                    if "citation" in e:
+                        e.pop("book",None)
+                        e.pop("focus",None)
+                    else:
+                        e["legacy"]=True
                 feedback.append(dict(**e,time=row["recorded"][11:16]))
         elapsed=s["elapsed"]+(time.monotonic()-s["since"] if s["since"] is not None else 0)
-        return dict(name=s["name"],role=s["role"],state=s["state"],seconds=int(elapsed),
+        return dict(sharing=s.get("sharing",False),name=s["name"],role=s["role"],state=s["state"],seconds=int(elapsed),
                     day=day,scores=totals,reviews=len(rows),feedback=feedback)
 
-    def control(self,key,action):
+    def control(self,key,action,sharing=False):
         with self.guard:
             s=self.session(key)
             if action=="today":
@@ -159,7 +185,7 @@ class Employees:
                 s["elapsed"]+=now-s["since"]
             if action in ("start","end"):
                 s["elapsed"]=0
-            s.update(state=new,since=now if new=="active" else None,revision=s["revision"]+1)
+            s.update(last_seen=now,sharing=new=="active" and sharing is True,state=new,since=now if new=="active" else None,revision=s["revision"]+1)
             return self.summary(s)
 
     def analyze(self,key,action,body,mode):
@@ -205,11 +231,7 @@ class Employees:
                     return result
                 if action=="audio":
                     return result
-                # Retain only the rubric and generic practice tips, never quotes or free text.
-                entries=[{k:event[k] for k in ("rule","group","points","practice")} for event in result["events"]]
-                with closing(connect()) as db, db:
-                    db.execute("INSERT INTO reviews VALUES(?,?,?,?)",(s["username"],request_id,
-                               datetime.now().isoformat(),json.dumps(entries)))
+                self.save_review(s["username"],request_id,result)
                 return dict(report=result,today=self.summary(s))
         finally:
             if token is not None and self.monitor.read()["state"]=="checking":
@@ -217,6 +239,24 @@ class Employees:
             if self.statuses[s["department"]]=="checking":
                 self.statuses[s["department"]]="uncertain"
             self.compute.release()
+
+
+    def save_review(self,username,request_id,result):
+        # Keep document evidence, never the employee transcript or model commentary.
+        entries=[]
+        for event in result["events"]:
+            entry={k:event[k] for k in ("rule","group","points","practice")}
+            if entry["points"]<0:
+                source=event.get("citation")
+                if not source or not all(source.get(k) for k in ("document","book","location","principle")):
+                    continue
+                entry["citation"]={k:source[k] for k in ("document","book","location","principle","improvement")}
+            entries.append(entry)
+        if not entries and result["events"]:
+            return
+        with closing(connect()) as db, db:
+            db.execute("INSERT OR IGNORE INTO reviews VALUES(?,?,?,?)",(username,request_id,
+                       datetime.now().isoformat(),json.dumps(entries)))
 
 
 class EmployeeHandler(BaseHTTPRequestHandler):
@@ -238,14 +278,14 @@ class EmployeeHandler(BaseHTTPRequestHandler):
         try:
             if (self.headers.get("Host")!=getattr(self.server,"host_header",HOST) or self.headers.get("Origin") or
                 self.path!="/v1/"+action or action not in
-                ("login","logout","start","end","pause","resume","today","audio","review","invitation","accept","decline","stream")):
+                ("login","logout","start","end","pause","resume","today","audio","review","invitation","accept","decline","stream","session-audio","livekit-token")):
                 raise Problem("Invalid endpoint.",403)
             auth=self.headers.get("Authorization","")
             token=auth[7:] if auth.startswith("Bearer ") else ""
             if action!="login":
                 with api.guard:
                     api.session(token)
-            audio=action in ("audio","stream")
+            audio=action in ("audio","stream","session-audio")
             if self.headers.get_content_type()!=("application/octet-stream" if audio else "application/json"):
                 raise Problem("Unsupported format.",415)
             size=int(self.headers.get("Content-Length","0"))
@@ -256,7 +296,18 @@ class EmployeeHandler(BaseHTTPRequestHandler):
             if len(raw)!=size:
                 raise Problem("Incomplete upload.")
             data=raw if audio else json.loads(raw)
-            if action=="stream":
+            if action == "livekit-token":
+                import livekit_audio
+                try:
+                    result = livekit_audio.employee_token(api, token)
+                except RuntimeError:
+                    raise Problem("LiveKit setup is incomplete on the Mac.", 503)
+            elif action=="session-audio":
+                block=self.headers.get("X-Block","")
+                if not re.fullmatch("[0-9]{12,20}",block):
+                    raise Problem("Invalid audio block.")
+                result=api.listening.screen(token,self.headers.get("X-Request"),raw,"mixed","mic-"+block)
+            elif action=="stream":
                 result=api.listening.screen(token,self.headers.get("X-Request"),raw,self.headers.get("X-Language","mixed"))
             elif action in ("invitation","accept","decline"):
                 result=api.listening.phone(token,action,data)
@@ -265,7 +316,7 @@ class EmployeeHandler(BaseHTTPRequestHandler):
             elif action in ("audio","review"):
                 result=api.analyze(token,action,data,self.headers.get("X-Language","mixed"))
             else:
-                result=api.control(token,action)
+                result=api.control(token,action,data.get("sharing",False))
             self.send(result)
         except Problem as exc:
             self.send({"error":str(exc)},exc.status)
