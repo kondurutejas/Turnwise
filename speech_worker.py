@@ -138,7 +138,7 @@ def transcribe(raw, mode, live=False):
 if __name__=="__main__" and sys.argv[1:]==["serve"]:
     while header:=sys.stdin.buffer.read(4):
         size=int.from_bytes(header,"big")
-        if size not in (*range(57600,64001,640),*range(115200,128001,640),*range(172800,192001,640),80000,256000):
+        if size not in (*range(9600,64001,640),*range(115200,128001,640),*range(172800,192001,640),80000,256000):
             break
         try:
             response=transcribe(sys.stdin.buffer.read(size),"mixed",True)

@@ -1,3 +1,9 @@
+# Turnwise
+
+Turnwise now runs in the cloud. Start with the [cloud guide](CLOUD.md). Open the [dashboard](https://turnwise.kondurutejas.workers.dev).
+
+The phases below describe the older version that ran on this Mac. They are kept for reference.
+
 # Turnwise — Phase 9 · Private remote access
 
 See the [NetBird setup and department guide](REMOTE.md) for the signed Android app, manager certificate and device access.

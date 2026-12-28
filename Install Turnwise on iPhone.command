@@ -20,10 +20,10 @@ PY
 )
 cd mobile
 app=build/ios/iphoneos/Runner.app
-if [[ ! -d "$app" || lib/main.dart -nt "$app" || lib/api.dart -nt "$app" || lib/remote.dart -nt "$app" || pubspec.yaml -nt "$app" ]]; then
+if [[ ! -d "$app" || lib/main.dart -nt "$app" || lib/api.dart -nt "$app" || lib/speech_blocks.dart -nt "$app" || pubspec.yaml -nt "$app" ]]; then
   flutter build ios --release
 fi
 codesign --verify --deep --strict "$app"
 xcrun devicectl device install app --device "$phone" "$app"
 xcrun devicectl device process launch --device "$phone" dev.turnwise.turnwiseEmployee
-echo 'In Turnwise, enter 100.75.95.215 after NetBird connects.'
+echo 'Turnwise is installed. Open it and sign in. This Mac can be off afterwards.'

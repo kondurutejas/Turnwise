@@ -36,7 +36,7 @@ class LiveTest(unittest.TestCase):
         self.send()
         result=self.poll()
         self.assertNotIn('audio',result)
-        self.assertEqual(result['state'],'Private audio · blocked')
+        self.assertEqual(result['state'],'Private audio')
 
     @patch('privacy.screen',return_value={'segments':[{'text':'work'}]})
     @patch('transcription.run',return_value={})
@@ -44,7 +44,8 @@ class LiveTest(unittest.TestCase):
         self.live.phone('phone','accept',self.request)
         self.send()
         self.assertNotIn('audio',self.poll('other'))
-        self.assertIn('audio',self.poll())
+        self.assertEqual(self.live.take_audio('phone',self.request['request']),self.pcm)
+        self.assertIsNone(self.live.take_audio('phone',self.request['request']))
         self.assertNotIn('audio',self.poll())
         self.send()
         self.session['revision']+=1
@@ -79,7 +80,8 @@ class LiveTest(unittest.TestCase):
             send()
         score.assert_not_called()
         screen.return_value=dict(segments=[dict(speaker='Excerpt',text='I will email you today.')])
-        self.assertTrue(send()['scored'])
+        send()
+        self.live.scorer.submit(lambda: None).result(timeout=3)
         self.live.staff.save_review.assert_called_once_with('demo','mic-123456789012',score.return_value)
         self.live.staff.save_review.reset_mock()
         def end(*args):
@@ -87,6 +89,7 @@ class LiveTest(unittest.TestCase):
             return score.return_value
         score.side_effect=end
         send()
+        self.live.scorer.submit(lambda: None).result(timeout=3)
         self.live.staff.save_review.assert_not_called()
         self.session['sharing']=False
         with self.assertRaises(Problem):

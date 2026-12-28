@@ -1,3 +1,5 @@
+> This describes the older version that ran on this Mac. See the [cloud guide](CLOUD.md) for the current one.
+
 # Turnwise team dashboard
 
 Open **Open Team Dashboard.command** or visit [the dashboard](http://127.0.0.1:8766/) on this Mac. If the coach is stopped, start Ollama first. Signing in works separately from employee login. The dashboard signs out on refresh, server restart or after eight hours.

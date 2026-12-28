@@ -1,3 +1,5 @@
+> This describes the older version that ran on this Mac. See the [cloud guide](CLOUD.md) for the current one.
+
 # Turnwise private remote access
 
 This Mac hosts the model, database and two private HTTPS endpoints. Keep the Mac online and awake, with Ollama, NetBird and **Start Coach.command** running. Remote access stops when the Mac sleeps. Restart the coach after a reboot. Keep the admin console at [127.0.0.1:8766](http://127.0.0.1:8766/) on the Mac.

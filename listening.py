@@ -104,13 +104,28 @@ class Listening:
             link['phone_until']=now+7
             return {k:link[k] for k in ('request','login','accepted','state')}
 
-    def screen(self,key,request,pcm,mode,block_id=None):
+    def prepare_cloud(self,key,revision,pcm,generation):
+        """Run independent cloud checks. Only screen() can release audio."""
+        with self.staff.guard:
+            session=self.staff.sessions.get(key)
+            if (not session or session["revision"]!=revision or not session.get("sharing")
+                    or not self.online(session,time.monotonic())
+                    or not self.staff.monitor.active(generation)):
+                return {"paused":True,"state":"uncertain"}
+        try:
+            raw=transcription.run(pcm,"mixed",live=True)
+            raw["live"]=True
+            return privacy.screen(raw,engine.ollama,engine.MODEL)
+        except (ValueError,OSError,RuntimeError,KeyError,TypeError):
+            return {"paused":True,"state":"unavailable"}
+
+    def screen(self,key,request,pcm,mode,block_id=None,*,prepared=None):
         from employee_api import Problem
         staff=self.staff
         with staff.guard:
             session=staff.sessions.get(key)
             if (not session or not self.online(session,time.monotonic()) or not session.get('sharing')
-                    or len(pcm) not in (*range(57600,64001,640),*range(115200,128001,640),*range(172800,192001,640),80000,256000) or len(pcm)%2):
+                    or len(pcm) not in (*range(9600,64001,640),*range(115200,128001,640),*range(172800,192001,640),80000,256000) or len(pcm)%2):
                 raise Problem('Sharing ended.',409)
             revision=session['revision']
             link=self.current()
@@ -119,7 +134,7 @@ class Listening:
                     raise Problem('Sharing ended.',409)
                 link=None
             previous = link.pop("context",None) if link else None
-            if not staff.compute.acquire(False):
+            if prepared is None and not staff.compute.acquire(False):
                 if link:
                     link['state']='Server busy · audio withheld'
                 return {'busy':True}
@@ -134,11 +149,16 @@ class Listening:
         try:
             if token is None:
                 return {}
-            raw=transcription.run(pcm,mode,live=True)
-            raw["live"]=True
-            if previous and started-previous[0]<3.2:
-                raw['previous_work']=previous[1]
-            result=privacy.screen(raw,engine.ollama,engine.MODEL)
+            if prepared is not None:
+                generation,revision_at_capture,result=prepared
+                if generation!=token or revision_at_capture!=revision:
+                    return {}
+            else:
+                raw=transcription.run(pcm,mode,live=True)
+                raw["live"]=True
+                if previous and started-previous[0]<3.2:
+                    raw['previous_work']=previous[1]
+                result=privacy.screen(raw,engine.ollama,engine.MODEL)
             with staff.guard:
                 if not active():
                     return {}
@@ -154,8 +174,15 @@ class Listening:
                         link["context"]=(time.monotonic(),result["segments"][-1]["text"][-160:])
                         link.setdefault('pending',deque(maxlen=3)).append((time.monotonic()+6,pcm))
                     else:
+                        # A quiet or ambiguous next block must never be sent, but
+                        # should not truncate a previously cleared phrase.
+                        if result.get('state')!='uncertain':
+                            link['cutoff']=link.get('cutoff',0)+1
+                            link.pop('pending',None)
+                        link.pop('context',None)
                         link['state']=('Private audio' if result.get('state')=='private'
-                                       else 'Screening live audio')
+                                       else 'Screening unavailable · audio withheld' if result.get('state')=='unavailable'
+                                       else 'Unclear audio · withheld')
             if work and block_id:
                 segments=result['segments']
                 if len({part['speaker'] for part in segments})!=1:
@@ -189,5 +216,6 @@ class Listening:
         finally:
             if token is not None and staff.monitor.read()['state']=='checking':
                 staff.monitor.finish(token,{'paused':True})
-            staff.compute.release()
+            if prepared is None:
+                staff.compute.release()
         return {}
