@@ -1,37 +1,10 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
 
-import 'remote.dart';
-import 'cloud_pin.dart';
-
-bool isVpnAddress(String value) {
-  final address = InternetAddress.tryParse(value);
-  return address != null &&
-      address.type == InternetAddressType.IPv4 &&
-      address.address == value &&
-      address.rawAddress[0] == 100 &&
-      address.rawAddress[1] >= 64 &&
-      address.rawAddress[1] <= 127;
-}
-
-HttpClient privateClient(String server) {
-  final expectedAddress = cloudHost.isEmpty ? '100.75.95.215' : cloudHost;
-  if (server != expectedAddress) {
-    throw ApiFailure('This build is paired with Mac $expectedAddress.');
-  }
-  // Pin the exact leaf certificate without importing it into the iOS trust store.
-  final client = HttpClient(context: SecurityContext(withTrustedRoots: false));
-  client.badCertificateCallback = (certificate, host, port) {
-    final now = DateTime.now();
-    return host == expectedAddress &&
-        port == 9443 &&
-        !now.isBefore(certificate.startValidity) &&
-        now.isBefore(certificate.endValidity) &&
-        base64Encode(certificate.der) == (cloudHost.isEmpty ? mobileCertificate : cloudCertificate);
-  };
-  return client;
-}
+/// The Turnwise cloud server. It has a public certificate, so iOS and Android verify it themselves.
+const server = String.fromEnvironment('TURNWISE_SERVER', defaultValue: 'https://turnwise.kondurutejas.workers.dev');
 
 typedef Data = Map<String, dynamic>;
 
@@ -45,112 +18,146 @@ class ApiFailure implements Exception {
 
 class EmployeeApi {
   String token = '';
-  String liveRequest = '';
-  String server = '';
-  Future<Data> send(
-    String action, {
-    Data? data,
-    Uint8List? audio,
-    String? language,
-  }) async {
-    if (cloudHost.isNotEmpty) {
-      if (cloudCertificate.isEmpty) throw ApiFailure('Server pairing incomplete.');
-      server = cloudHost;
-    }
-    final remote = server.isNotEmpty;
-    if (remote && cloudHost.isEmpty && !isVpnAddress(server)) {
-      throw ApiFailure('Enter the Mac’s NetBird IPv4 address.');
-    }
-    HttpClient? client;
+
+  Future<Data> send(String action, [Data data = const {}]) async {
+    final client = HttpClient()..connectionTimeout = const Duration(seconds: 12);
     try {
-      client = (remote ? privateClient(server) : HttpClient())
-        ..connectionTimeout = const Duration(seconds: 12)
-        ..findProxy = (_) => 'DIRECT';
-      final request = await client.postUrl(
-        Uri.parse(
-          remote
-              ? 'https://$server:9443/v1/$action'
-              : 'http://127.0.0.1:8767/v1/$action',
-        ),
-      );
+      final request = await client.postUrl(Uri.parse('$server/v1/$action'));
       request.followRedirects = false;
-      if (action == 'stream' || action == 'session-audio') {
-        if (liveRequest.isNotEmpty)
-          request.headers.set('X-Request', liveRequest);
-        if (action == 'session-audio')
-          request.headers.set(
-            'X-Block',
-            DateTime.now().microsecondsSinceEpoch.toString(),
-          );
-      }
-      if (token.isNotEmpty) {
-        request.headers.set('Authorization', 'Bearer $token');
-      }
-      if (language != null) request.headers.set('X-Language', language);
-      request.headers.contentType = audio == null
-          ? ContentType.json
-          : ContentType.binary;
-      final bytes = audio ?? utf8.encode(jsonEncode(data ?? {}));
-      request.contentLength = bytes.length;
-      request.add(bytes);
-      final response = await request.close().timeout(
-        Duration(
-          seconds: ['audio', 'review'].contains(action)
-              ? 950
-              : action == 'session-audio'
-              ? 120
-              : action == "stream"
-              ? 40
-              : 15,
-        ),
-      );
-      final result =
-          jsonDecode(await response.transform(utf8.decoder).join()) as Data;
+      request.headers.contentType = ContentType.json;
+      if (token.isNotEmpty) request.headers.set('Authorization', 'Bearer $token');
+      final body = utf8.encode(jsonEncode(data));
+      request.contentLength = body.length;
+      request.add(body);
+      final response = await request.close().timeout(const Duration(seconds: 20));
+      final result = jsonDecode(await response.transform(utf8.decoder).join()) as Data;
       if (response.statusCode != 200) {
-        throw ApiFailure(
-          result['error'] ?? 'Request failed.',
-          response.statusCode,
-        );
+        throw ApiFailure(result['error'] ?? 'Request failed.', response.statusCode);
       }
       if (action == 'login') token = result.remove('token');
       if (action == 'logout') token = '';
       return result;
-    } on HandshakeException {
-      throw ApiFailure(
-        'Could not verify this Turnwise server. Check the app build and certificate.',
-      );
     } on ApiFailure {
       rethrow;
-    } catch (error) {
-      throw ApiFailure(
-        'Connection failed (${error.runtimeType}). Check the Turnwise server connection.',
-      );
+    } on HandshakeException {
+      throw ApiFailure('Could not make a secure connection. Check the date and Wi-Fi on this phone.');
+    } catch (_) {
+      throw ApiFailure('No connection. Check your internet and try again.');
     } finally {
-      client?.close(force: true);
+      client.close(force: true);
     }
   }
+
+  LiveLink live(void Function(Data) onMessage, void Function(LinkState, String) onState) =>
+      LiveLink(token, onMessage, onState)..open();
 }
 
-Uint8List wav(Uint8List pcm) {
-  final data = ByteData(44 + pcm.length);
-  void tag(int at, String s) {
-    data.buffer.asUint8List().setRange(at, at + s.length, s.codeUnits);
+enum LinkState { connecting, live, closed }
+
+/// The audio connection for one work session. It rides out short network drops.
+class LiveLink {
+  final String token;
+  final void Function(Data) onMessage;
+  final void Function(LinkState, String) onState;
+  LiveLink(this.token, this.onMessage, this.onState);
+
+  static const _giveUp = Duration(seconds: 90);
+  WebSocket? _socket;
+  Timer? _retry, _ping;
+  DateTime _lastPong = DateTime.now(), _lostAt = DateTime.now();
+  final _waiting = <Uint8List>[];
+  int _tries = 0;
+  bool _done = false;
+
+  Future<void> open() async {
+    if (_done) return;
+    onState(LinkState.connecting, _tries == 0 ? 'Connecting…' : 'Reconnecting…');
+    try {
+      final socket = await WebSocket.connect(
+        '${server.replaceFirst('http', 'ws')}/v1/live',
+        headers: {'Authorization': 'Bearer $token'},
+      ).timeout(const Duration(seconds: 12));
+      if (_done) {
+        await socket.close();
+        return;
+      }
+      _socket = socket;
+      _tries = 0;
+      _lastPong = DateTime.now();
+      socket.listen((message) {
+        if (message == 'pong') {
+          _lastPong = DateTime.now();
+        } else if (message is String && !_done) {
+          onMessage(jsonDecode(message) as Data);
+        }
+      }, onDone: () => _lost(socket), onError: (_) => _lost(socket), cancelOnError: true);
+      _ping?.cancel();
+      _ping = Timer.periodic(const Duration(seconds: 10), (_) {
+        if (DateTime.now().difference(_lastPong).inSeconds > 25) {
+          socket.close();
+          _lost(socket);
+        } else {
+          socket.add('ping');
+        }
+      });
+      onState(LinkState.live, '');
+      _waiting
+        ..forEach(socket.add)
+        ..clear();
+    } catch (_) {
+      _again();
+    }
   }
 
-  void short(int at, int n) => data.setUint16(at, n, Endian.little);
-  void word(int at, int n) => data.setUint32(at, n, Endian.little);
-  tag(0, 'RIFF');
-  word(4, 36 + pcm.length);
-  tag(8, 'WAVEfmt ');
-  word(16, 16);
-  short(20, 1);
-  short(22, 1);
-  word(24, 16000);
-  word(28, 32000);
-  short(32, 2);
-  short(34, 16);
-  tag(36, 'data');
-  word(40, pcm.length);
-  data.buffer.asUint8List().setAll(44, pcm);
-  return data.buffer.asUint8List();
+  void _lost(WebSocket socket) {
+    if (_done || !identical(socket, _socket)) return;
+    _socket = null;
+    _ping?.cancel();
+    // 4001: signed out or access changed. 4002: this account started a session on another phone.
+    if (socket.closeCode == 4001 || socket.closeCode == 4002) {
+      _done = true;
+      onState(
+        LinkState.closed,
+        socket.closeCode == 4002 ? 'Your session was opened on another phone.' : 'Please sign in again.',
+      );
+      return;
+    }
+    _lostAt = DateTime.now();
+    _again();
+  }
+
+  void _again() {
+    if (_done) return;
+    if (_tries == 0 && _socket == null && _ping == null) _lostAt = DateTime.now();
+    if (DateTime.now().difference(_lostAt) > _giveUp) {
+      _done = true;
+      onState(LinkState.closed, 'Connection lost. Start a new session when you are back online.');
+      return;
+    }
+    _ping ??= Timer(Duration.zero, () {});
+    _tries++;
+    onState(LinkState.connecting, 'Reconnecting…');
+    _retry?.cancel();
+    _retry = Timer(Duration(seconds: _tries < 5 ? _tries : 5), open);
+  }
+
+  void send(Uint8List block) {
+    final socket = _socket;
+    if (socket != null) {
+      socket.add(block);
+    } else if (!_done) {
+      // Keep only the latest few phrases while reconnecting. Live audio should never play late.
+      _waiting.add(block);
+      if (_waiting.length > 3) _waiting.removeAt(0);
+    }
+  }
+
+  void close() {
+    _done = true;
+    _retry?.cancel();
+    _ping?.cancel();
+    _waiting.clear();
+    _socket?.close(1000);
+    _socket = null;
+  }
 }

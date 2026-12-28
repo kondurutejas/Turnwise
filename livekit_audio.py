@@ -11,6 +11,7 @@ from datetime import timedelta
 from livekit import rtc
 
 import livekit_config
+import cloud_models
 
 TOPIC = "turnwise-audio-v1"
 HEADER = struct.Struct("!4sQHH")
@@ -62,6 +63,45 @@ def manager_token(staff, owner, login, request):
         ttl=timedelta(minutes=10),
     )
     return {**config, "room": output_room}
+
+
+async def ordered_cloud(listener,key,revision,ready):
+    """Overlap at most two checks per phone and publish in capture order."""
+    pending=asyncio.Queue()
+    slots=asyncio.Semaphore(2)
+    async def start_checks():
+        while True:
+            await slots.acquire()
+            item=await ready.get()
+            stamp,request,sequence,pcm,generation=item
+            if time.monotonic()-stamp>8:
+                slots.release()
+                continue
+            task=asyncio.create_task(asyncio.to_thread(
+                listener.prepare_cloud,key,revision,pcm,generation))
+            pending.put_nowait((item,task))
+    producer=asyncio.create_task(start_checks())
+    try:
+        while True:
+            (stamp,request,sequence,pcm,generation),task=await pending.get()
+            try:
+                result=await task
+                if time.monotonic()-stamp>8:
+                    result={"paused":True,"state":"unavailable"}
+                await asyncio.to_thread(listener.screen,key,request,pcm,"mixed",
+                                        "mic-"+str(sequence),prepared=(generation,revision,result))
+            except Exception as exc:
+                print("Screening withheld",type(exc).__name__,flush=True)
+            finally:
+                slots.release()
+    finally:
+        producer.cancel()
+        tasks=[producer]
+        while not pending.empty():
+            _,task=pending.get_nowait()
+            task.cancel()
+            tasks.append(task)
+        await asyncio.gather(*tasks,return_exceptions=True)
 
 
 class Relay:
@@ -157,6 +197,11 @@ class Relay:
                         track = rtc.LocalAudioTrack.create_audio_track("screened-work-audio", source)
                         publication = await outgoing.local_participant.publish_track(track)
     
+                    with self.staff.guard:
+                        current = self.staff.listening.current()
+                        if not current or current["request"] != request:
+                            continue
+                        cutoff = current.get("cutoff", 0)
                     safe = self.staff.listening.take_audio(key, request)
                     if not safe:
                         continue
@@ -170,7 +215,8 @@ class Relay:
                     for at in range(0, len(safe), FRAME_BYTES):
                         with self.staff.guard:
                             current = self.staff.listening.current()
-                            if not current or current["request"] != request or not current["accepted"]:
+                            if (not current or current["request"] != request or not current["accepted"]
+                                    or current.get("cutoff", 0) != cutoff):
                                 source.clear_queue()
                                 break
                         frame_data = safe[at:at + FRAME_BYTES]
@@ -188,22 +234,13 @@ class Relay:
         ready = asyncio.Queue(maxsize=6)
 
         async def screen_ready():
-            deferred = None
+            if cloud_models.ACTIVE:
+                await ordered_cloud(self.staff.listening,key,revision,ready)
+                return
             while True:
-                stamp, request, sequence, pcm = deferred or await ready.get()
-                deferred = None
-                if time.monotonic()-stamp > 8:
+                stamp,request,sequence,pcm,generation=await ready.get()
+                if time.monotonic()-stamp>8 or not self.staff.monitor.active(generation):
                     continue
-                # Catch up without discarding words. Never combine across listeners.
-                if len(pcm)<=64000:
-                    while not ready.empty() and len(pcm)<128000:
-                        next_stamp, other, seq, more = ready.get_nowait()
-                        if other != request or len(more)>64000:
-                            deferred = (next_stamp, other, seq, more)
-                            break
-                        pcm += more
-                        if len(pcm)>=172800:
-                            break
                 with self.staff.guard:
                     session=self.staff.sessions.get(key)
                     if not session or session["revision"]!=revision:
@@ -251,14 +288,14 @@ class Relay:
                 pcm = b"".join(group[i] for i in range(count))
                 chunks.pop(sequence, None)
                 started.pop(sequence, None)
-                if len(pcm) not in (*range(57600,64001,640),80000, 128000, BLOCK_BYTES):
+                if len(pcm) not in (*range(9600,64001,640),80000, 128000, BLOCK_BYTES):
                     continue
 
                 with self.staff.guard:
                     link = self.staff.listening.current()
                     request = (link["request"] if link and link["employee"] == key
                                and link.get("accepted") else "")
-                await ready.put((received,request,sequence,pcm))
+                await ready.put((received,request,sequence,pcm,self.staff.monitor.generation))
         finally:
             processor.cancel()
             await asyncio.gather(processor,return_exceptions=True)

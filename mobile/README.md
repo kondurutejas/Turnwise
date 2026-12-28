@@ -1,3 +1,5 @@
+> This describes the older version that needed the Mac. See the [cloud guide](../CLOUD.md) for the current app.
+
 # Turnwise Employee · Phase 7
 
 ## Try it on this Mac

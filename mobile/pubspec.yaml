@@ -8,7 +8,7 @@ dependencies:
   flutter:
     sdk: flutter
   record: ^7.2.0
-  livekit_client: ^2.16.0
+  wakelock_plus: ^1.8.2
 dev_dependencies:
   flutter_test:
     sdk: flutter

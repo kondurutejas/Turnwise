@@ -2,11 +2,11 @@ import 'dart:async';
 import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
-import 'package:livekit_client/livekit_client.dart';
 import 'package:record/record.dart';
+import 'package:wakelock_plus/wakelock_plus.dart';
 
 import 'api.dart';
-import 'cloud_pin.dart';
+import 'speech_blocks.dart';
 
 const ink = Color(0xff142e39),
     teal = Color(0xff006e61),
@@ -90,6 +90,8 @@ String clock(int n) => [
   n % 60,
 ].map((v) => '$v'.padLeft(2, '0')).join(':');
 
+String signed(num n) => n > 0 ? '+$n' : '$n';
+
 class Coach extends StatefulWidget {
   final EmployeeApi? api;
   const Coach({super.key, this.api});
@@ -99,40 +101,26 @@ class Coach extends StatefulWidget {
 
 class _CoachState extends State<Coach> with WidgetsBindingObserver {
   late final api = widget.api ?? EmployeeApi();
-  final vpn = TextEditingController(),
-      user = TextEditingController(),
-      pass = TextEditingController();
+  final user = TextEditingController(), pass = TextEditingController();
+  final blocks = SpeechBlocks();
   AudioRecorder? mic;
-  Room? liveRoom;
   StreamSubscription<Uint8List>? stream;
-  BytesBuilder bytes = BytesBuilder();
+  LiveLink? link;
   Timer? tick;
   Data? today;
-  int generation = 0, seconds = 0;
-  String liveId = '';
-  bool allowLive = false;
-  bool polling = false, sending = false;
-  bool recording = false,
-      waiting = false,
-      changing = false,
-      hide = true,
-      localPause = false,
-      endPending = false,
-      background = false;
+  DateTime? started;
+  LinkState linkState = LinkState.closed;
+  bool busy = false, hide = true, listening = false, closing = false;
   String message = '';
-  bool get active => today?['state'] == 'active' && !localPause;
-  bool get paused => today?['state'] == 'paused' || localPause;
+
+  bool get active => started != null;
+
   @override
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
     tick = Timer.periodic(const Duration(seconds: 1), (_) {
-      if (active && mounted) {
-        setState(() => seconds++);
-        if (!background && !changing && !waiting && seconds.isEven)
-          checkInvitation();
-        if (recording && seconds % 10 == 0) refreshToday();
-      }
+      if (active && mounted) setState(() {});
     });
   }
 
@@ -140,377 +128,184 @@ class _CoachState extends State<Coach> with WidgetsBindingObserver {
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
     tick?.cancel();
-    stream?.cancel();
-    mic?.dispose();
-    liveRoom?.disconnect();
-    liveRoom?.dispose();
-    vpn.dispose();
+    closing = true;
+    stop();
     user.dispose();
     pass.dispose();
-
     super.dispose();
   }
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
-    if (state == AppLifecycleState.paused ||
-        state == AppLifecycleState.hidden ||
-        state == AppLifecycleState.detached) {
-      background = true;
-      if (active) {
-        if (changing) {
-          endPending = true;
-          discard();
-        } else {
-          control('end');
-        }
-      }
-    } else if (state == AppLifecycleState.resumed) {
-      background = false;
-      if (today != null && !changing && !localPause && !waiting && !recording)
-        control('today');
+    if (active && (state == AppLifecycleState.paused || state == AppLifecycleState.detached)) {
+      stop('Session ended because you left Turnwise. Keep the app open while you work.');
+    } else if (state == AppLifecycleState.resumed && today != null && !active) {
+      refresh();
     }
   }
 
-  Future<void> decline(String id) async {
-    try {
-      await api.send('decline', data: {'request': id});
-    } catch (_) {}
+  void show(String text) {
+    if (mounted) setState(() => message = text);
   }
 
-  Future<void> checkInvitation() async {
-    if (polling) return;
-    polling = true;
-    final ticket = generation;
+  void failure(Object error) {
+    if (error is ApiFailure && error.status == 401 && today != null) signedOut();
+    show(error is ApiFailure ? error.message : 'Something went wrong. Please try again.');
+  }
+
+  void signedOut() {
+    stop();
+    api.token = '';
+    pass.clear();
+    if (mounted) setState(() => today = null);
+  }
+
+  Future<void> run(Future<void> Function() work) async {
+    if (busy) return;
+    setState(() {
+      busy = true;
+      message = '';
+    });
     try {
-      final d = await api
-          .send('invitation')
-          .timeout(const Duration(seconds: 4));
-      if (!mounted || ticket != generation || !active || background || changing)
-        return;
-      if (liveId.isNotEmpty) {
-        if (d['request'] != liveId || d['accepted'] != true) {
-          pendingBlocks.clear();
-          bytes.clear();
-          setState(() => liveId = api.liveRequest = '');
-        }
-      } else if (d['request'] != null && recording && allowLive) {
-        final approved = await api.send(
-          'accept',
-          data: {'request': d['request']},
-        );
-        if (!mounted ||
-            ticket != generation ||
-            background ||
-            !active ||
-            approved['accepted'] != true)
-          return;
-        pendingBlocks.clear();
-        bytes.clear();
-        setState(() {
-          liveId = api.liveRequest = d['request'];
-        });
-      }
-    } catch (_) {
-      if (mounted && ticket == generation) await control('end');
+      await work();
+    } catch (error) {
+      failure(error);
+    }
+    if (mounted) setState(() => busy = false);
+  }
+
+  Future<void> login() => run(() async {
+    final d = await api.send('login', {'username': user.text.trim(), 'password': pass.text});
+    pass.clear();
+    if (mounted) setState(() => today = d);
+  });
+
+  Future<void> logout() => run(() async {
+    stop();
+    try {
+      await api.send('logout');
     } finally {
-      polling = false;
+      signedOut();
     }
-  }
+  });
 
-  final pendingBlocks = <Uint8List>[];
-  Future<void> shareBlock(Uint8List block, int ticket) async {
-    if (sending) {
-      if (pendingBlocks.length >= 4) {
-        await control('end');
-        if (mounted) setState(() => message = 'Network too slow for live sharing. Please reconnect.');
-        return;
-      }
-      pendingBlocks.add(block);
-      return;
-    }
-    sending = true;
-    try {
-      final room = liveRoom;
-      if (room == null) throw ApiFailure('Live audio connection is closed.');
-      final participant = room.localParticipant;
-      if (participant == null) throw ApiFailure('LiveKit room is not ready.');
-      const chunkSize = 12000;
-      final sequence = DateTime.now().microsecondsSinceEpoch;
-      final count = (block.length + chunkSize - 1) ~/ chunkSize;
-      for (var index = 0; index < count; index++) {
-        if (ticket != generation || !recording) return;
-        final start = index * chunkSize;
-        final end = start + chunkSize < block.length
-            ? start + chunkSize
-            : block.length;
-        final header = ByteData(16)
-          ..setUint32(0, 0x54574131, Endian.big)
-          ..setUint64(4, sequence, Endian.big)
-          ..setUint16(12, index, Endian.big)
-          ..setUint16(14, count, Endian.big);
-        final packet = Uint8List(16 + end - start)
-          ..setRange(0, 16, header.buffer.asUint8List())
-          ..setRange(16, 16 + end - start, block, start);
-        await participant.publishData(
-          packet,
-          reliable: true,
-          topic: 'turnwise-audio-v1',
-        );
-      }
-    } catch (_) {
-      if (mounted && ticket == generation) {
-        await control('end');
-        if (mounted)
-          setState(() => message = 'Connection lost. Sharing stopped.');
-      }
-    } finally {
-      sending = false;
-      if (pendingBlocks.isNotEmpty && recording && mounted && !background) {
-        shareBlock(pendingBlocks.removeAt(0), generation);
-      }
-    }
-  }
-
-  Future<void> discard() async {
-    if (liveId.isNotEmpty) {
-      decline(liveId);
-      liveId = '';
-      api.liveRequest = '';
-    }
-    generation++;
-    waiting = false;
-    recording = false;
-    pendingBlocks.clear();
-    bytes.clear();
-
-    final recorder = mic;
-    mic = null;
-    final sub = stream;
-    stream = null;
-    if (sub != null) {
-      try {
-        await sub.cancel();
-      } catch (_) {}
-    }
-    try {
-      await recorder?.cancel();
-      await recorder?.dispose();
-    } catch (_) {}
-    final room = liveRoom;
-    liveRoom = null;
-    if (room != null) {
-      try {
-        await room.disconnect();
-        await room.dispose();
-      } catch (_) {}
-    }
-  }
-
-  void failure(Object e) {
-    if (e is ApiFailure && e.status == 401) {
-      discard();
-      today = null;
-      api.token = '';
-      pass.clear();
-    }
-    message = e is ApiFailure
-        ? e.message
-        : 'Could not complete the action. Please try again.';
-  }
-
-  void sync(Data d) {
-    today = d;
-    allowLive = d['sharing'] == true;
-    seconds = d['seconds'];
-  }
-
-  Future<void> refreshToday() async {
-    if (!recording || changing || background) return;
+  Future<void> refresh() async {
     try {
       final d = await api.send('today');
-      if (mounted && recording && active && !changing) setState(() => sync(d));
-    } catch (_) {}
-  }
-
-  Future<void> control(String action) async {
-    if (changing) return;
-    final stop = ['end', 'logout'].contains(action);
-    setState(() {
-      changing = true;
-      message = '';
-      if (stop) localPause = true;
-    });
-    if (stop) {
-      discard();
-      if (mounted) setState(() {});
-    }
-    try {
-      if (action == 'login') {
-        api.server = vpn.text.trim();
-      }
-      final starting = action == 'start' || action == 'resume';
-      if (starting) {
-        final recorder = mic ??= AudioRecorder();
-        if (!await recorder.hasPermission()) {
-          allowLive = false;
-          throw ApiFailure(
-            'Microphone permission is required for live sharing.',
-          );
-        }
-        if (!mounted || background) return;
-      }
-      final d = await api.send(
-        action,
-        data: action == 'login'
-            ? {'username': user.text.trim(), 'password': pass.text}
-            : starting
-            ? {'sharing': true}
-            : null,
-      );
-      if (!mounted) return;
-      if (action == 'logout') {
-        today = null;
-
-        user.clear();
-        pass.clear();
-      } else {
-        sync(d);
-        if (action == 'login') {
-          pass.clear();
-        }
-      }
-      localPause = false;
-      if (starting && active && !background) await startRecording();
-    } catch (e) {
-      failure(e);
-      if (stop && today != null) {
-        message = 'Capture stopped on this device. Reconnect and tap End session again.';
-      }
-    } finally {
-      if (mounted) setState(() => changing = false);
-    }
-    final mustEnd = endPending || background;
-    endPending = false;
-    if (mounted && mustEnd && active && action != 'end') {
-      await control('end');
+      if (mounted) setState(() => today = d);
+    } catch (error) {
+      failure(error);
     }
   }
 
-  Future<void> startRecording() async {
-    if (!allowLive || !active || background) {
-      endPending = true;
-      return;
-    }
-    final ticket = ++generation;
-    setState(() {
-      waiting = true;
+  Future<void> question(Data event) => run(() async {
+    final d = await api.send('question', {'id': event['id']});
+    if (mounted) setState(() => today = d);
+  });
 
-      message = '';
-    });
+  Future<void> start() => run(() async {
+    final recorder = mic = AudioRecorder();
     try {
-      final recorder = mic ??= AudioRecorder();
       if (!await recorder.hasPermission()) {
-        throw ApiFailure('Allow microphone access in Settings.');
+        throw ApiFailure('Turnwise needs the microphone. Allow it in Settings, then try again.');
       }
-      if (!active || background || ticket != generation) return;
-      final credentials = await api.send('livekit-token');
-      final room = Room();
-      await room.connect(credentials['url'] as String, credentials['token'] as String);
-      if (!active || background || ticket != generation) {
-        await room.disconnect();
-        await room.dispose();
-        return;
-      }
-      liveRoom = room;
       final audio = await recorder.startStream(
         const RecordConfig(
           encoder: AudioEncoder.pcm16bits,
           numChannels: 1,
           sampleRate: 16000,
+          autoGain: true,
+          echoCancel: true,
+          noiseSuppress: true,
+          // Come back after a phone call, and follow Bluetooth headsets on and off.
+          audioInterruption: AudioInterruptionMode.pauseResume,
+          audioRouteChange: AudioRouteChangeMode.follow,
         ),
       );
-      if (ticket != generation || !active || background) {
-        await recorder.cancel();
+      if (!mounted || !identical(mic, recorder)) {
+        await recorder.dispose();
         return;
       }
-      pendingBlocks.clear();
-      bytes.clear();
-      recording = true;
+      blocks.clear();
+      link = api.live(onServer, onLink);
       stream = audio.listen(
         (chunk) {
-          if (ticket != generation || !recording) return;
-          bytes.add(chunk);
-          // Prefer a quiet 20 ms frame near the end of each two-second window.
-          while (bytes.length >= 64000) {
-            final buffered = bytes.takeBytes();
-            final pcm = ByteData.sublistView(buffered);
-            var blockSize = 64000;
-            var minimum = double.infinity;
-            for (var end = 64000; end >= 57600; end -= 640) {
-              var energy = 0;
-              for (var i = end - 640; i < end; i += 2) {
-                final sample = pcm.getInt16(i, Endian.little);
-                energy += sample * sample;
-              }
-              if (energy < minimum) {
-                minimum = energy.toDouble();
-                blockSize = end;
-              }
-            }
-            bytes.add(Uint8List.sublistView(buffered, blockSize));
-            shareBlock(Uint8List.sublistView(buffered, 0, blockSize), ticket);
+          for (final block in blocks.add(chunk)) {
+            link?.send(block);
           }
         },
-        onDone: () {
-          if (mounted && ticket == generation && recording) control('end');
-        },
-        onError: (_) {
-          if (mounted && ticket == generation) {
-            control('end');
-          }
-        },
+        onDone: () => stop('The microphone stopped. Start a new session.'),
+        onError: (_) => stop('The microphone stopped. Start a new session.'),
       );
-    } catch (e) {
-      endPending = true;
-      if (mounted && ticket == generation) {
-        liveId = '';
-        failure(e);
+      setState(() => started = DateTime.now());
+      // The session lasts only while the app is open, so stop the screen locking itself.
+      WakelockPlus.enable().catchError((_) {});
+    } catch (_) {
+      stop();
+      rethrow;
+    }
+  });
+
+  void onServer(Data d) {
+    if (!mounted) return;
+    setState(() {
+      switch (d['type']) {
+        case 'ready' || 'today':
+          today = d;
+        case 'listening':
+          listening = d['on'] == true;
+        case 'notice':
+          message = d['text'];
       }
-    } finally {
-      if (mounted && ticket == generation) setState(() => waiting = false);
+    });
+  }
+
+  void onLink(LinkState state, String text) {
+    if (!mounted) return;
+    if (state == LinkState.closed) return stop(text);
+    setState(() => linkState = state);
+  }
+
+  void stop([String text = '']) {
+    final recorder = mic, sub = stream, ended = active;
+    mic = null;
+    stream = null;
+    started = null;
+    listening = false;
+    link?.close();
+    link = null;
+    linkState = LinkState.closed;
+    blocks.clear();
+    sub?.cancel();
+    () async {
+      try {
+        await recorder?.cancel();
+        await recorder?.dispose();
+      } catch (_) {}
+    }();
+    if (ended) WakelockPlus.disable().catchError((_) {});
+    if (mounted && !closing) {
+      setState(() {
+        if (text.isNotEmpty) message = text;
+      });
     }
   }
 
-  Widget login() => Column(
+  Widget signIn() => Column(
     crossAxisAlignment: CrossAxisAlignment.stretch,
     children: [
       brand(),
-      const SizedBox(height: 24),
+      const SizedBox(height: 40),
       heading('Employee sign in', size: 32),
       const SizedBox(height: 8),
-      note(cloudHost.isEmpty ? 'Connect to your team’s Turnwise Mac.' : 'Connect to your team’s Turnwise server.'),
-      gap,
-      if (cloudHost.isEmpty) TextField(
-        controller: vpn,
-        enabled: !changing,
-        autocorrect: false,
-        keyboardType: const TextInputType.numberWithOptions(decimal: true),
-        decoration: const InputDecoration(
-          labelText: 'Mac NetBird IP (remote only)',
-          helperText: 'Leave blank for simulator or USB.',
-          prefixIcon: Icon(Icons.vpn_lock_outlined),
-        ),
-      ),
+      note('Use the ID and passphrase from your admin.'),
       const SizedBox(height: 28),
       TextField(
         controller: user,
         autocorrect: false,
         enableSuggestions: false,
-        decoration: const InputDecoration(
-          labelText: 'Employee ID',
-          prefixIcon: Icon(Icons.badge_outlined),
-        ),
+        textInputAction: TextInputAction.next,
+        decoration: const InputDecoration(labelText: 'Employee ID', prefixIcon: Icon(Icons.badge_outlined)),
       ),
       gap,
       TextField(
@@ -518,158 +313,206 @@ class _CoachState extends State<Coach> with WidgetsBindingObserver {
         obscureText: hide,
         autocorrect: false,
         enableSuggestions: false,
+        onSubmitted: (_) => login(),
         decoration: InputDecoration(
           labelText: 'Passphrase',
           prefixIcon: const Icon(Icons.lock_outline),
           suffixIcon: IconButton(
+            tooltip: hide ? 'Show passphrase' : 'Hide passphrase',
             onPressed: () => setState(() => hide = !hide),
-            icon: Icon(
-              hide ? Icons.visibility_outlined : Icons.visibility_off_outlined,
-            ),
+            icon: Icon(hide ? Icons.visibility_outlined : Icons.visibility_off_outlined),
           ),
         ),
       ),
       gap,
-      FilledButton(
-        onPressed: changing ? null : () => control('login'),
-        child: Text(changing ? 'Connecting…' : 'Sign in'),
-      ),
+      FilledButton(onPressed: busy ? null : login, child: Text(busy ? 'Signing in…' : 'Sign in')),
       gap,
       if (message.isNotEmpty) note(message, color: Colors.brown),
-      gap,
-      box([
-        heading('Private connection', size: 17),
-        note(
-          cloudHost.isNotEmpty ? 'LiveKit carries audio to Turnwise. Cloudflare transcribes it before privacy screening.' : 'For remote access, connect NetBird and enter the IP provided by your admin. Start session enables automatic scoring and live listening.',
-        ),
-      ]),
     ],
   );
-  Widget feedbackCard() {
-    final issues = (today!['feedback'] as List? ?? [])
-        .whereType<Data>()
-        .where((e) => (e['points'] as num? ?? 0) < 0)
-        .toList();
-    return box([
-      heading('Feedback & books', size: 21),
-      const SizedBox(height: 6),
-      if (issues.isEmpty)
-        note(
-          'No deductions today. If you lose points, you’ll see why and what to read here.',
-        )
-      else ...[
-        note(
-          'Today · ${issues.length} ${issues.length == 1 ? "deduction" : "deductions"} · ${issues.fold<int>(0, (n, e) => n + (e['points'] as int))} points',
-        ),
-        note(
-          'New deductions require a matching library principle. Turnwise sets the point values. Nearby voices can affect the assessment.',
-        ),
-        for (final e in issues)
-          Material(
-            color: Colors.transparent,
-            child: ExpansionTile(
-              key: ValueKey(
-                "${e['time']}-${e['rule']}-${issues.length - issues.indexOf(e)}",
-              ),
-              tilePadding: EdgeInsets.zero,
-              expandedCrossAxisAlignment: CrossAxisAlignment.start,
-              expandedAlignment: Alignment.centerLeft,
-              initiallyExpanded: identical(e, issues.first),
-              title: Text(
-                "${e['title'] ?? e['rule']}",
-                style: const TextStyle(fontWeight: FontWeight.w600),
-              ),
-              subtitle: Text(
-                "${e['time']} · ${e['points']} points",
-                style: const TextStyle(color: Colors.brown),
-              ),
-              children: [
-                heading('Why points were deducted', size: 16),
-                note(e['why'] ?? e['practice']),
-                gap,
-                if (e['citation'] != null) ...[
-                  heading('Source', size: 16),
-                  note(
-                    "${e['citation']['book']} · ${e['citation']['location']}",
-                    color: teal,
-                  ),
-                  gap,
-                  heading('Principle from the source', size: 16),
-                  note("“${e['citation']['principle']}”"),
-                  if ((e['citation']['improvement'] ?? '').isNotEmpty) ...[
-                    gap,
-                    heading('How to improve', size: 16),
-                    note("“${e['citation']['improvement']}”"),
-                  ],
-                ] else ...[
-                  note(
-                    'Earlier deduction · No source was verified at the time.',
-                  ),
-                ],
-                gap,
-                heading('Turnwise practice example', size: 16),
-                note(e['example'] ?? e['practice']),
-                gap,
-              ],
-            ),
-          ),
-      ],
-    ]);
-  }
 
-  Widget work() {
-    final ending = active || localPause;
+  Widget session() {
+    final seconds = started == null ? 0 : DateTime.now().difference(started!).inSeconds;
+    final reconnecting = active && linkState != LinkState.live;
     return box([
       Row(
         children: [
-          Icon(
-            recording ? Icons.mic : Icons.timer_outlined,
-            color: Colors.white,
-          ),
+          Icon(active ? Icons.mic : Icons.mic_off, color: Colors.white),
           const SizedBox(width: 10),
-          Expanded(
-            child: heading(
-              active ? 'Session active' : 'Work session',
-              size: 21,
-              color: Colors.white,
-            ),
-          ),
+          Expanded(child: heading(active ? 'Session active' : 'Work session', size: 21, color: Colors.white)),
         ],
       ),
       gap,
-      heading(clock(active ? seconds : 0), size: 42, color: Colors.white),
+      heading(clock(seconds), size: 42, color: Colors.white),
       gap,
       note(
-        waiting
-            ? 'Opening microphone…'
-            : recording
-            ? 'Microphone on · Automatic scoring'
-            : 'Microphone off',
+        !active
+            ? 'Microphone off'
+            : reconnecting
+            ? 'Connecting…'
+            : listening
+            ? 'Microphone on · A manager is listening now'
+            : 'Microphone on · Automatic scoring',
         color: Colors.white,
       ),
-      if (!ending)
-        note(
-          cloudHost.isNotEmpty ? 'Start only with everyone’s consent. LiveKit and Cloudflare process microphone audio, including private speech, before screening. Managers can hear cleared work audio. End session stops sharing.' : 'Start only with everyone’s consent. Your microphone sends speech for automatic scoring and lets your admin or department manager listen live. End session stops sharing.',
-          color: Colors.white,
-        ),
       gap,
       FilledButton(
-        style: FilledButton.styleFrom(
-          backgroundColor: Colors.white,
-          foregroundColor: teal,
-        ),
-        onPressed: changing
-            ? null
-            : () => control(
-                ending
-                    ? 'end'
-                    : paused
-                    ? 'resume'
-                    : 'start',
-              ),
-        child: Text(ending ? 'End session' : 'Start session'),
+        style: FilledButton.styleFrom(backgroundColor: Colors.white, foregroundColor: teal),
+        onPressed: busy ? null : active ? stop : start,
+        child: Text(active ? 'End session' : 'Start session'),
+      ),
+      gap,
+      note(
+        active
+            ? 'Keep Turnwise open. End the session before personal conversations.'
+            : 'Start only with the consent of everyone nearby. While a session is on, Cloudflare turns all speech into text, including personal speech, to screen it. Managers can hear only speech cleared as work, but screening can make mistakes. Audio and transcripts are not saved.',
+        color: Colors.white,
       ),
     ], color: teal);
+  }
+
+  Widget scoreCard() {
+    final scores = today!['scores'] as Data;
+    final trend = (today!['trend'] as List).cast<Data>();
+    final most = trend.fold<int>(1, (m, d) => (d['net'] as int).abs() > m ? (d['net'] as int).abs() : m);
+    Widget value(String name, Color color) => Expanded(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          heading(signed(scores[name] as num), size: 27, color: color),
+          note(name == 'Positive' ? 'Positive points' : name),
+        ],
+      ),
+    );
+    return box([
+      heading("Today's performance", size: 21),
+      gap,
+      Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [value('Positive', teal), value('Issues', Colors.brown), value('Technical savviness', ink)],
+      ),
+      gap,
+      note('Net points this week'),
+      const SizedBox(height: 8),
+      SizedBox(
+        height: 96,
+        child: Row(
+          crossAxisAlignment: CrossAxisAlignment.end,
+          children: [
+            for (final d in trend)
+              Expanded(
+                child: Column(
+                  mainAxisAlignment: MainAxisAlignment.end,
+                  children: [
+                    Text('${d['net']}', style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600)),
+                    const SizedBox(height: 3),
+                    Container(
+                      height: 3 + 48 * (d['net'] as int).abs() / most,
+                      margin: const EdgeInsets.symmetric(horizontal: 7),
+                      decoration: BoxDecoration(
+                        color: (d['net'] as int) < 0
+                            ? const Color(0xffd9a98a)
+                            : identical(d, trend.last)
+                            ? teal
+                            : const Color(0xff9fd3c0),
+                        borderRadius: BorderRadius.circular(5),
+                      ),
+                    ),
+                    const SizedBox(height: 3),
+                    Text(
+                      const ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'][DateTime.parse(d['day']).weekday - 1],
+                      style: const TextStyle(fontSize: 12, color: muted),
+                    ),
+                  ],
+                ),
+              ),
+          ],
+        ),
+      ),
+    ]);
+  }
+
+  Widget eventTile(Data e, bool open) {
+    final citation = e['citation'] as Data?;
+    final status = e['status'];
+    return Material(
+      color: Colors.transparent,
+      child: ExpansionTile(
+        key: ValueKey(e['id']),
+        tilePadding: EdgeInsets.zero,
+        shape: const Border(),
+        expandedCrossAxisAlignment: CrossAxisAlignment.start,
+        expandedAlignment: Alignment.centerLeft,
+        initiallyExpanded: open,
+        title: Text(e['title'], style: const TextStyle(fontWeight: FontWeight.w600)),
+        subtitle: Text(
+          "${e['time']} · ${signed(e['points'])} points${status == 'removed'
+              ? ' · Removed'
+              : status == 'questioned'
+              ? ' · Being checked'
+              : status == 'kept'
+              ? ' · Checked'
+              : ''}",
+          style: TextStyle(color: e['points'] < 0 ? Colors.brown : teal),
+        ),
+        children: [
+          if (citation != null) ...[
+            heading('Why points were deducted', size: 16),
+            note('“${citation['principle']}”'),
+            note("${citation['book']} · ${citation['location']}", color: teal),
+            if ((citation['improvement'] ?? '').isNotEmpty) ...[
+              gap,
+              heading('How to improve', size: 16),
+              note('“${citation['improvement']}”'),
+            ],
+            gap,
+          ],
+          heading(e['points'] < 0 ? 'Try this' : 'Keep doing this', size: 16),
+          note(e['practice']),
+          note('Example: “${e['example']}”'),
+          if (status == '')
+            TextButton(
+              style: TextButton.styleFrom(padding: EdgeInsets.zero),
+              onPressed: busy ? null : () => question(e),
+              child: const Text('This looks wrong. Ask for a check'),
+            )
+          else
+            gap,
+        ],
+      ),
+    );
+  }
+
+  Widget feedback() {
+    final events = (today!['events'] as List).cast<Data>();
+    final issues = events.where((e) => e['points'] < 0).toList();
+    final good = events.where((e) => e['points'] > 0).toList();
+    final reading = <String>{
+      for (final e in issues)
+        if (e['citation'] != null) "${e['citation']['book']} · ${e['citation']['location']}",
+    };
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        box([
+          heading('Areas to improve', size: 21),
+          const SizedBox(height: 6),
+          if (issues.isEmpty) note('Nothing today. If you lose points, you’ll see why and what to read here.'),
+          for (final e in issues) eventTile(e, identical(e, issues.first)),
+          if (reading.isNotEmpty) ...[
+            heading('Recommended reading', size: 16),
+            for (final r in reading) note(r, color: teal),
+          ],
+        ]),
+        gap,
+        box([
+          heading("Today's strengths", size: 21),
+          const SizedBox(height: 6),
+          if (good.isEmpty) note('Points you earn during a session appear here.'),
+          for (final e in good) eventTile(e, false),
+        ]),
+      ],
+    );
   }
 
   @override
@@ -678,34 +521,40 @@ class _CoachState extends State<Coach> with WidgetsBindingObserver {
       child: Center(
         child: ConstrainedBox(
           constraints: const BoxConstraints(maxWidth: 600),
-          child: ListView(
-            key: ValueKey(today == null),
-            padding: const EdgeInsets.fromLTRB(20, 20, 20, 36),
-            children: today == null
-                ? [login()]
-                : [
-                    Row(
-                      children: [
-                        Expanded(child: brand()),
-                        IconButton(
-                          tooltip: 'Sign out',
-                          onPressed: changing ? null : () => control('logout'),
-                          icon: const Icon(Icons.logout),
-                        ),
-                      ],
-                    ),
-                    note("${today!['name']} · ${today!['role']}"),
-                    gap,
-                    if (message.isNotEmpty) ...[
-                      box([
-                        note(message, color: Colors.brown),
-                      ], color: const Color(0xffffecdb)),
+          child: RefreshIndicator(
+            onRefresh: () async {
+              if (today != null) await refresh();
+            },
+            child: ListView(
+              key: ValueKey(today == null),
+              padding: const EdgeInsets.fromLTRB(20, 20, 20, 36),
+              children: today == null
+                  ? [signIn()]
+                  : [
+                      Row(
+                        children: [
+                          Expanded(child: brand()),
+                          IconButton(
+                            tooltip: 'Sign out',
+                            onPressed: busy ? null : logout,
+                            icon: const Icon(Icons.logout),
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 6),
+                      note("${today!['name']} · ${today!['username']} · ${today!['department']}"),
                       gap,
+                      if (message.isNotEmpty) ...[
+                        box([note(message, color: Colors.brown)], color: const Color(0xffffecdb)),
+                        gap,
+                      ],
+                      session(),
+                      gap,
+                      scoreCard(),
+                      gap,
+                      feedback(),
                     ],
-                    work(),
-                    gap,
-                    feedbackCard(),
-                  ],
+            ),
           ),
         ),
       ),

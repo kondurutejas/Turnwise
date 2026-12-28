@@ -1,133 +1,154 @@
-import 'package:flutter/services.dart';
-import 'package:flutter/material.dart';
-import 'package:flutter_test/flutter_test.dart';
-import 'package:turnwise_employee/main.dart';
-import 'package:turnwise_employee/api.dart';
-
+import 'dart:math';
 import 'dart:typed_data';
 
-class MockApi extends EmployeeApi {
-  String state = 'idle';
-  int reviews = 0;
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:turnwise_employee/api.dart';
+import 'package:turnwise_employee/main.dart';
+import 'package:turnwise_employee/speech_blocks.dart';
+
+class FakeLink extends LiveLink {
+  bool closed = false;
+  FakeLink(super.token, super.onMessage, super.onState);
+  @override
+  Future<void> open() async => onState(LinkState.live, '');
+  @override
+  void send(Uint8List block) {}
+  @override
+  void close() => closed = true;
+}
+
+class FakeApi extends EmployeeApi {
+  FakeLink? link;
+  String asked = '', status = '';
   Data summary() => {
-    'name': 'Demo',
-    'role': 'Sales',
-    'state': state,
-    'sharing': state == 'active',
-    'seconds': 0,
-    'day': '2026-12-25',
-    'scores': {'Positive': 0, 'Issues': 0, 'Technical savviness': reviews * 5},
-    'reviews': reviews,
-    'feedback': [
-      <String, dynamic>{
-        'title': 'Impatience',
-        'rule': 'impatience',
-        'points': -3,
-        'time': '10:30',
-        'why': 'Frustration',
-        'example': 'Let’s try again',
-        'citation': {
-          'book': 'Guide.pdf',
-          'location': 'PDF page 2',
-          'principle': 'Avoid counting repetitions.',
-          'improvement': 'Try an example.',
-        },
-      },
+    'username': 'demo01', 'name': 'Rahul', 'role': 'Sales', 'department': 'Sales', 'day': '2026-12-27', 'minutes': 0,
+    'scores': {'Positive': 5, 'Issues': -3, 'Technical savviness': 7},
+    'trend': [for (var i = 21; i < 28; i++) {'day': '2026-12-$i', 'net': i == 27 ? 9 : 0}],
+    'events': [
+      {'id': 4, 'title': 'Impatience', 'rule': 'impatience', 'points': -3, 'time': '10:30', 'status': status,
+       'practice': 'Offer another explanation.', 'example': 'Let’s try again.',
+       'citation': {'book': 'Guide.pdf', 'location': 'PDF page 2', 'principle': 'Avoid counting repetitions.', 'improvement': 'Try an example.'}},
+      {'id': 5, 'title': 'Showed empathy', 'rule': 'empathy', 'points': 5, 'time': '10:20', 'status': '', 'practice': 'Name the concern.', 'example': 'I see.', 'citation': null},
     ],
   };
   @override
-  Future<Data> send(
-    String action, {
-    Data? data,
-    Uint8List? audio,
-    String? language,
-  }) async {
-    if (action == 'start') expect(data?['sharing'], true);
-    if (action == 'start' || action == 'resume') state = 'active';
-    if (action == 'pause') state = 'paused';
-    if (action == 'end') state = 'idle';
-    if (action == 'review') {
-      reviews++;
-      return {
-        'today': summary(),
-        'report': {
-          'events': [
-            {
-              'rule': 'discovery',
-              'reason': 'Asked about needs.',
-              'suggestion': 'Ask about constraints.',
-            },
-          ],
-        },
-      };
+  Future<Data> send(String action, [Data data = const {}]) async {
+    if (action == 'question') {
+      asked = '${data['id']}';
+      status = 'questioned';
     }
     return summary();
   }
+  @override
+  LiveLink live(void Function(Data) onMessage, void Function(LinkState, String) onState) =>
+      link = FakeLink('t', onMessage, onState)..open();
+}
+
+Uint8List tone(int ms, double volume, [int seed = 1]) {
+  final random = Random(seed), data = ByteData(ms * 32);
+  for (var i = 0; i < data.lengthInBytes; i += 2) {
+    data.setInt16(i, ((random.nextDouble() * 2 - 1) * volume).round(), Endian.little);
+  }
+  return data.buffer.asUint8List();
+}
+
+List<int> split(List<Uint8List> parts, {int chunk = 1000}) {
+  final all = BytesBuilder();
+  parts.forEach(all.add);
+  final data = all.takeBytes(), blocks = SpeechBlocks(), out = <int>[];
+  for (var i = 0; i < data.length; i += chunk) {
+    for (final b in blocks.add(Uint8List.sublistView(data, i, min(i + chunk, data.length)))) {
+      out.add(b.length ~/ 32);
+    }
+  }
+  return out;
 }
 
 void main() {
-  test('WAV header for mono PCM', () {
-    final data = wav(Uint8List(32000));
-    expect(data.length, 32044);
-    expect(ByteData.sublistView(data).getUint32(24, Endian.little), 16000);
+  test('silence and room noise are never sent', () {
+    expect(split([tone(8000, 20)]), isEmpty);
+    expect(split([tone(8000, 120)]), isEmpty);
   });
-  testWidgets('Start and end with automatic background stop', (tester) async {
-    const channel = MethodChannel('com.llfbandit.record/messages');
-    tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(channel, (
-      call,
-    ) async {
+  test('a phrase keeps its first syllable and ends at a pause', () {
+    final found = split([tone(1000, 20), tone(1500, 4000), tone(1000, 20)]);
+    expect(found, hasLength(1));
+    expect(found.first, inInclusiveRange(1650, 2000));
+  });
+  test('two sentences with a short pause become two blocks', () {
+    expect(split([tone(600, 20), tone(1540, 4000), tone(260, 20), tone(1500, 4000), tone(800, 20)]), hasLength(2));
+  });
+  test('a single short word is kept', () {
+    expect(split([tone(500, 20), tone(300, 3000), tone(800, 20)]), hasLength(1));
+  });
+  test('non-stop speech is cut without losing any', () {
+    final found = split([tone(400, 20), tone(12000, 4000), tone(800, 20)]);
+    expect(found.every((ms) => ms <= 4000), isTrue);
+    expect(found.fold<int>(0, (a, b) => a + b), greaterThanOrEqualTo(12200));
+  });
+
+  testWidgets('sign in, run a session, leave the app, question a score', (tester) async {
+    final messenger = tester.binding.defaultBinaryMessenger;
+    messenger.setMockMethodCallHandler(const MethodChannel('com.llfbandit.record/messages'), (call) async {
       if (call.method == 'create') {
-        final id = call.arguments['recorderId'];
-        for (final type in ['events', 'eventsRecord']) {
-          tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
-            MethodChannel('com.llfbandit.record/$type/$id'),
-            (_) async => null,
-          );
+        for (final type in ['events', 'eventsRecord', 'eventsConfig']) {
+          messenger.setMockMethodCallHandler(
+            MethodChannel('com.llfbandit.record/$type/${call.arguments['recorderId']}'), (_) async => null);
         }
       }
       return call.method == 'hasPermission' ? true : null;
     });
-    final api = MockApi();
     tester.view.physicalSize = const Size(390, 844);
     tester.view.devicePixelRatio = 1;
-    addTearDown(tester.view.resetPhysicalSize);
-    addTearDown(tester.view.resetDevicePixelRatio);
+    addTearDown(tester.view.reset);
+    final api = FakeApi();
     await tester.pumpWidget(Turnwise(api: api));
+    expect(find.textContaining('NetBird'), findsNothing);
+    expect(find.byType(TextField), findsNWidgets(2));
+    Future<void> settle() async {
+      for (var i = 0; i < 6; i++) {
+        await tester.pump(const Duration(milliseconds: 100));
+      }
+    }
+    Future<void> top() async {
+      tester.state<ScrollableState>(find.byType(Scrollable).first).position.jumpTo(0);
+      await settle();
+    }
     Future<void> tap(String label) async {
-      final item = find.text(label);
-      await tester.ensureVisible(item);
-      await tester.pumpAndSettle();
-      await tester.tap(item);
-      await tester.pumpAndSettle();
+      await tester.scrollUntilVisible(find.text(label), 200, scrollable: find.byType(Scrollable).first);
+      await settle();
+      await tester.tap(find.text(label));
+      await settle();
     }
 
     await tap('Sign in');
-    expect(find.text('Feedback & books'), findsOneWidget);
-    expect(find.text('Guide.pdf · PDF page 2'), findsOneWidget);
-    expect(find.text('“Avoid counting repetitions.”'), findsOneWidget);
-    expect(find.text('“Try an example.”'), findsOneWidget);
-    expect(find.text('10:30 · -3 points'), findsOneWidget);
-    expect(find.byType(TextField), findsNothing);
-    expect(find.byType(DropdownButton<String>), findsNothing);
-    expect(find.byType(Checkbox), findsNothing);
+    expect(find.text('Rahul · demo01 · Sales'), findsOneWidget);
     await tap('Start session');
-    expect(find.textContaining('Microphone on'), findsOneWidget);
-    expect(find.text('End session'), findsOneWidget);
-    expect(find.text('Pause for privacy'), findsNothing);
-    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
-    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
-    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.hidden);
-    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.paused);
-    await tester.pumpAndSettle();
-    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.hidden);
-    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
-    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
-    await tester.pumpAndSettle();
-    expect(api.state, 'idle');
-    await tap('Start session');
-    expect(find.textContaining('Microphone on'), findsOneWidget);
-    await tap('End session');
-    expect(api.state, 'idle');
+    await top();
+    expect(find.text('Session active'), findsOneWidget);
+    expect(find.text('Microphone on · Automatic scoring'), findsOneWidget);
+    api.link!.onMessage({'type': 'listening', 'on': true});
+    await settle();
+    expect(find.textContaining('A manager is listening now'), findsOneWidget);
+
+    for (final s in [AppLifecycleState.inactive, AppLifecycleState.hidden, AppLifecycleState.paused]) {
+      tester.binding.handleAppLifecycleStateChanged(s);
+    }
+    expect(api.link!.closed, isTrue);
+    for (final s in [AppLifecycleState.hidden, AppLifecycleState.inactive, AppLifecycleState.resumed]) {
+      tester.binding.handleAppLifecycleStateChanged(s);
+    }
+    await settle();
+    expect(find.text('Session active'), findsNothing);
+    expect(find.textContaining('Session ended because you left'), findsOneWidget);
+
+    await tester.scrollUntilVisible(find.text('Areas to improve'), 200, scrollable: find.byType(Scrollable).first);
+    await tester.scrollUntilVisible(find.text('This looks wrong. Ask for a check'), 100, scrollable: find.byType(Scrollable).first);
+    expect(find.text('Guide.pdf · PDF page 2'), findsWidgets);
+    await tap('This looks wrong. Ask for a check');
+    expect(api.asked, '4');
+    expect(find.textContaining('Being checked'), findsOneWidget);
     await tester.pumpWidget(const SizedBox());
   });
 }

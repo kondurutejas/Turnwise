@@ -3,9 +3,7 @@
 <plist version="1.0">
 <dict>
     <key>NSMicrophoneUsageDescription</key>
-    <string>Capture a work excerpt only when you tap Record. Pausing discards the recording.</string>
-    <key>NSAppTransportSecurity</key>
-    <dict><key>NSAllowsLocalNetworking</key><true/></dict>
+    <string>Turnwise listens only during a work session you start. Speech is screened, and managers can hear only cleared work speech. Ending the session stops the microphone.</string>
 	<key>CADisableMinimumFrameDurationOnPhone</key>
 	<true/>
 	<key>CFBundleDevelopmentRegion</key>
