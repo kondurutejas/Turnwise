@@ -51,7 +51,7 @@ def run(raw,mode,live=False):
         return cloud_models.transcribe(raw,mode,live)
     if not ready():
         raise ValueError("Local speech model missing. See speech/README.md.")
-    if live and mode=="mixed" and len(raw) in (*range(57600,64001,640),*range(115200,128001,640),*range(172800,192001,640),80000,256000):
+    if live and mode=="mixed" and len(raw) in (*range(9600,64001,640),*range(115200,128001,640),*range(172800,192001,640),80000,256000):
         data=live_result(raw)
         if "error" in data:
             raise ValueError(data["error"])

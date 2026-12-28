@@ -1,0 +1,15 @@
+{
+  "name": "turnwise-worker",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "wrangler dev",
+    "deploy": "wrangler deploy",
+    "test": "test/run.sh",
+    "check:pauses": "bash test/pauses/run.sh"
+  },
+  "devDependencies": {
+    "pdfjs-dist": "^6.5.438",
+    "wrangler": "^4.177.0"
+  }
+}

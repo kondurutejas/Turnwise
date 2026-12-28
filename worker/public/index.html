@@ -1,0 +1,47 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Turnwise · Team dashboard</title><link rel="icon" href="data:,"><link rel="stylesheet" href="/style.css"></head>
+<body>
+<section id="entry"><div class="signin"><div class="poster">
+<div class="brand"><span class="mark"><i></i><i></i><i></i><i></i></span>Turnwise</div>
+<h1>Team insights.<br><span>Private by<br>design.</span></h1>
+<svg id="wave" aria-hidden="true" viewBox="0 0 480 240" preserveAspectRatio="none"></svg>
+<small>Team workspace &nbsp; / &nbsp; Manager &amp; admin</small></div>
+<form id="signin"><div><h1>Sign in</h1><p>Access your team dashboard.</p></div>
+<label>Username<input name="login" required autocomplete="username" autocapitalize="none"></label>
+<label>Password<input name="password" type="password" required autocomplete="current-password"></label>
+<div class="err" role="alert"></div><button class="primary">Sign in &nbsp; →</button>
+<small>Use your manager or admin credentials. Employee accounts sign in through the mobile app.</small></form></div></section>
+<div id="desk" hidden><header><div class="row"><div class="brand"><span class="mark"><i></i><i></i><i></i><i></i></span>Turnwise</div>
+<nav><button>Employee performance</button><button>Daily reports</button></nav>
+<div class="actions"><span id="access"></span><button id="settings" hidden>Books &amp; settings</button><button id="logout">Sign out</button></div></div></header>
+<main>
+<div class="row"><div><h1 id="title"></h1></div>
+<div class="actions"><select id="department" aria-label="Filter by department"><option value="">All departments</option><option>Sales</option><option>Support</option><option>Engineering</option></select><select id="role" aria-label="Filter by current role"><option value="">All roles</option><option>Sales</option><option>Support</option><option>Engineering</option></select>
+<input type="date" id="date" aria-label="Report date" min="2000-01-01" max="9999-12-30">
+<button class="primary" id="add">+ Add employee</button><button class="primary" id="export">Export CSV ↓</button></div></div>
+<section id="live" hidden class="box row"><div><strong id="who"></strong><div role="status" id="signal"></div><small id="delay"></small></div><button id="hangup">Stop listening</button></section>
+<div id="notice" role="status" hidden></div><div class="stats" id="stats"></div>
+<section class="box"><div class="row"><h2 id="tableTitle"></h2><input type="search" id="search" placeholder="Find name or ID" aria-label="Find employee"><small id="reportDay"></small></div>
+<div class="table"><table><thead id="head"></thead><tbody id="rows"></tbody></table></div></section>
+<section id="overview" class="box"><div class="row"><h2>Review activity</h2><small id="range"></small></div><div class="plot" id="chart"></div></section>
+<footer id="foot"></footer>
+</main></div>
+<dialog id="editor"><form id="person"><h2 id="heading"></h2>
+<label>Employee ID<input name="username" required pattern="[a-zA-Z0-9._\-]{2,40}" autocomplete="off"></label>
+<label>Full name<input name="name" required maxlength="80" autocomplete="off"></label>
+<label>Department<select name="department"><option>Sales</option><option>Support</option><option>Engineering</option></select></label>
+<label>Job role<select name="role"><option>Sales</option><option>Support</option><option>Engineering</option></select></label>
+<label>Passphrase<input name="password" type="password" minlength="12" maxlength="128" autocomplete="new-password"></label>
+<small id="hint"></small><div class="err" role="alert"></div>
+<div class="row"><button type="button" id="cancel">Cancel</button><button class="primary">Save employee</button></div></form></dialog>
+<dialog id="details" class="wide" aria-labelledby="personName"><div class="row"><div><h2 id="personName"></h2><small id="personNote"></small></div><button id="closeDetails">Close</button></div><section id="personEvents"></section></dialog>
+<dialog id="options" class="wide" aria-labelledby="optionsTitle"><div class="row"><h2 id="optionsTitle">Books &amp; settings</h2><button id="closeOptions">Close</button></div>
+<section><h2>Books</h2><p>Points are only deducted when a book here supports it. PDF, DOCX, TXT and Markdown work. Only upload material your company may use.</p>
+<input type="file" id="file" accept=".pdf,.docx,.txt,.md" aria-label="Add a book"><div id="upload" role="status"></div><div id="books"></div></section>
+<section><h2>Free AI use today</h2><div class="meter"><i id="meter"></i></div><small id="usage"></small></section>
+<form id="secret"><h2>Change a dashboard password</h2><label>Account<select name="login"></select></label>
+<label>New password<input name="password" type="password" minlength="12" maxlength="128" required autocomplete="new-password"></label>
+<div class="err" role="alert"></div><button class="primary">Change password</button></form>
+<section><h2>Recent activity</h2><div class="log" id="activity"></div></section></dialog>
+<script src="/player.js"></script><script src="/app.js"></script><script type="module" src="/books.js"></script></body></html>
