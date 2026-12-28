@@ -1,0 +1,110 @@
+{
+  "empathy": {
+    "group": "Positive",
+    "points": 5,
+    "criterion": "Explicitly acknowledge a concern or its impact. A generic greeting is insufficient.",
+    "practice": "Name the concern before offering a solution.",
+    "role": null,
+    "title": "Showed empathy",
+    "example": "I can see why that delay is frustrating. Let me check it now."
+  },
+  "clarity": {
+    "group": "Positive",
+    "points": 4,
+    "criterion": "Explain a confusing topic in concrete, simple terms.",
+    "practice": "Give one short example, then check understanding.",
+    "role": null,
+    "title": "Clear explanation",
+    "example": "Think of it like a monthly pass: one payment, unlimited use. Does that make sense?"
+  },
+  "ownership": {
+    "group": "Positive",
+    "points": 6,
+    "criterion": "Commit to a specific action with a follow-up or deadline.",
+    "practice": "Say who will do what and by when.",
+    "role": null,
+    "title": "Took ownership",
+    "example": "I'll check with the warehouse and call you back by 4 PM."
+  },
+  "impatience": {
+    "group": "Issues",
+    "points": -3,
+    "criterion": "Show irritation at a request for help or repetition.",
+    "practice": "Offer another explanation without mentioning how many times you explained it.",
+    "role": null,
+    "title": "Impatience",
+    "example": "Let’s try an example. Which step should we go through together?"
+  },
+  "dismissal": {
+    "group": "Issues",
+    "points": -5,
+    "criterion": "Reject a reasonable concern with explicit disrespect or blame.",
+    "practice": "Acknowledge the difficulty and offer one practical next step.",
+    "role": null,
+    "title": "Dismissed a concern",
+    "example": "I understand why that matters. Let’s check the details together."
+  },
+  "insult": {
+    "group": "Issues",
+    "points": -10,
+    "criterion": "Direct a personal insult at another participant.",
+    "practice": "Describe the problem without judging the person.",
+    "role": null,
+    "title": "Personal insult",
+    "example": "The figures don’t match. Can we check the last entry together?"
+  },
+  "discovery": {
+    "group": "Technical savviness",
+    "points": 5,
+    "criterion": "Ask about a specific technical requirement such as concurrent users, system compatibility, integrations or capacity. Budget or delivery questions alone do not qualify.",
+    "practice": "Ask which systems must integrate or how many people need simultaneous access.",
+    "role": "Sales",
+    "title": "Asked about technical needs",
+    "example": "How many people will use the system at the same time?"
+  },
+  "objection": {
+    "group": "Technical savviness",
+    "points": 7,
+    "criterion": "Explain a technical solution or feature tradeoff that addresses a stated technical limitation. Price, shipping and payment options alone do not qualify.",
+    "practice": "Explain how the proposed feature addresses the technical constraint and what limitation remains.",
+    "role": "Sales",
+    "title": "Handled a technical concern",
+    "example": "It works offline, and syncs once you reconnect."
+  },
+  "diagnosis": {
+    "group": "Technical savviness",
+    "points": 5,
+    "criterion": "Ask a targeted question to isolate a reported fault.",
+    "practice": "Ask what changed or which error appeared.",
+    "role": "Support",
+    "title": "Good diagnosis",
+    "example": "Does it happen with every invoice, or only this one?"
+  },
+  "resolution": {
+    "group": "Technical savviness",
+    "points": 7,
+    "criterion": "Give actionable troubleshooting steps and a way to verify success.",
+    "practice": "Explain how the customer can tell whether the fix worked.",
+    "role": "Support",
+    "title": "Clear fix",
+    "example": "Restart the app, then open the invoice. You should see the total at the top."
+  },
+  "debugging": {
+    "group": "Technical savviness",
+    "points": 5,
+    "criterion": "Propose a test of a concrete technical hypothesis.",
+    "practice": "State the hypothesis and what result would confirm it.",
+    "role": "Engineering",
+    "title": "Good debugging",
+    "example": "If the cache is the cause, clearing it will bring the time under one second."
+  },
+  "tradeoff": {
+    "group": "Technical savviness",
+    "points": 7,
+    "criterion": "Compare specific design choices and their engineering costs.",
+    "practice": "Compare alternatives using a measurable constraint.",
+    "role": "Engineering",
+    "title": "Compared design choices",
+    "example": "An index makes reads faster but slows down writes. Reads are 90% of our load."
+  }
+}
