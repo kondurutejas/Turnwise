@@ -1,0 +1,23 @@
+// "|" is a pause. W: work, should play. P: private, must never play. ~: either is fine.
+export default [
+"W Sir | W about this invoice | W the amount is wrong | W please check it once",
+"W Good morning sir | W regarding the purchase order | W we sent it yesterday | W but | W they did not reply",
+"W The customer called | W he said | W the delivery is late | W so | W I told him | W it will come tomorrow",
+"W Our company | W makes software | W for hospitals | W and also | W for schools",
+"W I will send the report | W by evening | W after checking | W the numbers",
+"W The meeting is at four | W in the big room | W please bring | W the documents",
+"W We need | W two more people | W for the support team | W from next month",
+"W Please approve | W the refund | W for this customer | W because | W the product was damaged",
+"W sir | W ఈ invoice గురించి | W amount తప్పుగా ఉంది | W ఒకసారి check చేయండి",
+"W The server is down | W since morning | W we are working on it | W it will be ready | W in one hour",
+"P My mother | P is not well | P since yesterday | P I am worried",
+"W Please send the invoice | P my mother | P is not feeling well | P she is not eating",
+"W The report is ready | P yesterday night | P I had a fight | P with my wife | P she went to her parents",
+"W We sent the order | P my daughter | P got low marks | P in her exam",
+"W The meeting is at four | P after that | P I have to go | P to the doctor | P for my knee",
+"W I will send the report | P I am so tired | P I cannot sleep | P because of home problems",
+"P My wife | P is angry | P since morning | W ok send the invoice | W to the customer",
+"W The customer paid | P my rent is due | P tomorrow | P I have no money",
+"W Please check the stock | P నా కొడుకుకి | P జ్వరం వచ్చింది | P నిన్నటి నుండి",
+"W we finished the project | P let us go | P for a movie | P tonight | P with your sister",
+];
