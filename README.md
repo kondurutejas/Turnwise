@@ -1,81 +1,74 @@
 # Turnwise
 
-Turnwise now runs in the cloud. Start with the [cloud guide](CLOUD.md). Open the [dashboard](https://turnwise.kondurutejas.workers.dev).
+Turnwise is an AI coach for conversations at work. Employees in sales, support and engineering start a session on their iPhone. Turnwise finds helpful moments and things to improve in what they say, and gives them points and advice.
 
-The phases below describe the older version that ran on this Mac. They are kept for reference.
+It works with English, Telugu, and a mix of both. I built it at Elevate Box.
 
-# Turnwise — Phase 9 · Private remote access
+The hard part is privacy. A microphone at work also hears family calls and personal talk, so every piece of speech is checked before anyone can hear it or score it.
 
-See the [NetBird setup and department guide](REMOTE.md) for the signed Android app, manager certificate and device access.
+## How it works
 
-# Turnwise — Phase 8 · Manager and admin dashboard
-
-Run **Open Team Dashboard.command** or open the [dashboard](http://127.0.0.1:8766/). See the [dashboard guide](DASHBOARD.md) for credentials, employee access, analytics, privacy and reports.
-
-# Turnwise — Phase 7 · Employee mobile app
-
-Run **Open Employee App.command** on this Mac. See the [Flutter app guide](mobile/README.md) for employee accounts, privacy controls, feedback and Android USB setup.
-
-# Turnwise — Phase 6 · Speaker separation and privacy
-
-[Employee coach](http://127.0.0.1:8765/) · [Team dashboard](http://127.0.0.1:8766/) · [Privacy guide and demo](speech/PRIVACY.md)
-
-# Turnwise — Phase 5 · Local speech recognition
-
-Open the [coach](http://127.0.0.1:8765/) and choose **Load sales demo** to try a bilingual work excerpt. See the [audio guide](speech/README.md) for importing, labeling and correcting recordings.
-
-# Turnwise — Phase 4 · Local Qwen3 fine-tuning
-
-Open **Train Qwen.command** or read the [MLX training guide](training/MLX.md). Training only uses approved examples.
-
-# Turnwise — Phase 3 · Training data
-
-Open the [training editor](http://127.0.0.1:8765/training) to review synthetic drafts or label your own work examples. See the [step-by-step guide](training/README.md) for a worked example and export instructions.
-
-# Turnwise — Phase 2 · Local knowledge library
-
-Open **Start Coach.command** in Finder, keep its Terminal open, then visit [Knowledge library](http://127.0.0.1:8765/library). If a previous tab still shows Phase 1, refresh it.
-
-1. Choose **Choose Files** under **Add books & documents**. Select one or more PDFs with selectable text, UTF-8 TXT files or Markdown notes you can use.
-2. Click **Add to library**. Keep this page open until each file appears under Documents. Large books take longer. Check skipped pages. Scanned pages require OCR beforehand. Encrypted books need an unlocked copy.
-3. Type a question in **Ask your library** and click **Find an answer**. Expand the filename to verify the passage. PDF numbers count from the first physical page, including covers. TXT and MD use passage numbers.
-4. Use **Conversation coach** and review a transcript. A scored report checks the library automatically for reading advice. Books cannot modify the point rules.
-5. **Remove** deletes the local indexed copy and leaves the original alone. To replace a book, remove it and add the new file. Identical bytes are skipped, even if renamed. Different revisions can coexist.
-
-Try the included original sample in `examples/Coaching field guide.pdf`. Ask “What should I do when a customer asks me to repeat an explanation?” and check page 2. Remove the sample if you only want your material.
-
-## Storage and maintenance
-
-The unencrypted local SQLite database in `knowledge/library.sqlite3` stores filenames, normalized text and embeddings. Protect it like the original documents. No original file copy is kept. The coach does not save questions or transcripts. Only use trusted files. The app handles one task at a time, up to 50 MiB, 2,000 PDF pages and 8,000 passages per file. No EPUB, image reading or OCR. Check extracted text for complex layouts and nonstandard fonts.
-
-Ollama embeds overlapping passages with qwen3-embedding:0.6b. NumPy ranks by cosine similarity. Qwen3 8B receives up to four passages and selects one for a short answer. Check source relevance manually. Retrieval can miss material and generated advice can overstate it. Coaching retrieval uses detected behaviors and the first 1,000 characters of the excerpt. The knowledge base is shared across roles. No model training occurs.
-
-To rebuild the environment on a fresh Mac with Python 3.14 and Ollama, run in this folder
-
-```sh
-python3 -m venv .venv
-.venv/bin/python -m pip install -r requirements.txt
-ollama pull qwen3:8b
-ollama pull qwen3-embedding:0.6b
-.venv/bin/python -m unittest
-.venv/bin/python app.py --open
+```mermaid
+flowchart TD
+    A[iPhone app sends a short piece of speech] --> B[AI turns it into text]
+    B --> C{Is it about work?}
+    C -->|Work| D[A manager can hear it, and it can earn points]
+    C -->|Private| E[Withheld and not scored]
+    C -->|Unclear| F[Held back until later words make it clear]
 ```
 
-## Input
+1. **The employee starts a session.** The app shows when the microphone is on and when a manager is listening. Leaving the app ends the session.
+2. **Speech becomes text.** Live speech gets a fast first reading. If that doesn't settle it, a second reading in Telugu helps.
+3. **Each piece is sorted** as work, private or unclear. A word list also looks for personal topics. It can only block speech, never let it through.
+4. **Work speech is scored** against [12 rules](worker/src/rules.json), such as "Took ownership" and "Clear explanation". The AI must quote the exact words behind each point.
+5. **Points are only taken away with proof.** Turnwise must find the advice, word for word, in a book the company has added. If it can't, nothing is deducted.
 
-Use authorized, de-identified work excerpts only. Up to 40 turns and 3,500 characters, one per line. Keep one employee per transcript. Use English labels even for Telugu text.
+Employees can question any point, and a manager can remove it. Managers only see their own department.
 
-    Customer: Could you explain this again?
-    Employee: How many times should I tell you?
+## Privacy
 
-Manager and Colleague are also valid context labels. The app trusts your labels. Reports have English feedback and quote the full employee turn.
+- **If something goes wrong, the audio stays off.** This covers errors, unclear words and speech that was only partly understood.
+- **Turnwise doesn't save audio or transcripts.** It stores accounts, points, session times, book passages and a list of manager activity, which includes who listened to whom.
+- **Private talk affects what comes next.** It clears the recent work context, so a private sentence split by a pause is easier to catch.
 
-## How scoring works
+### What it can get wrong
 
-The app sends the excerpt to local Ollama for a privacy check, then uses the same pretrained model to select matching rules. Python checks turn IDs and role eligibility, suppresses duplicates and limits deductions to one per turn. Ownership requires a follow-up or time cue using a limited phrase list. Edit rules.json and restart to adjust the group, points, criterion, practice advice or optional role. Role points reflect observable actions only. They do not verify technical facts.
+- The AI can miss something private, or hold back real work talk.
+- To check speech, Cloudflare's AI has to process all of it, including personal talk. Employees should end the session before a personal conversation.
+- Points are for coaching. They haven't been tested as a fair measure of anyone's performance.
+- Everyone who may be recorded, including customers and people nearby, should know and agree first.
 
-Use reports for practice with human review. The model can miss private content, reject valid work, or misinterpret context. Nothing here validates employee performance. The app has no history database, external APIs or transcript logging. Browser and Ollama behavior are separate. Never expose this single-user server to the network.
+## Built with
 
-## Checks
+| Part | Tools |
+|---|---|
+| Employee app | Flutter |
+| Manager dashboard | HTML, CSS and JavaScript |
+| Server and storage | Cloudflare Workers and Durable Objects with SQLite |
+| Speech to text | Deepgram Nova-3 and Whisper large-v3-turbo |
+| Privacy checks and scoring | Gemma 4 26B |
+| Finding advice in books | BGE-M3 embeddings |
 
-Run `.venv/bin/python -m unittest` for offline tests and `.venv/bin/python samples.py` for six synthetic live model examples. These examples helped calibrate the prompt and cannot measure general accuracy. Test on fresh, independently labeled conversations before expanding use. The synthetic model examples test the base scorer separately from retrieval.
+## Run the tests
+
+You need Node.js. These tests use stand-ins for the AI, so they are free and don't need a Cloudflare account.
+
+```sh
+git clone https://github.com/kondurutejas/Turnwise.git
+cd Turnwise/worker
+npm install
+node --test test/line.test.mjs
+bash test/scoring/run.sh
+```
+
+They cover the privacy checks and the scoring. `npm test` also checks sign-in, manager access and live connections, but you need to sign in to Cloudflare first with `npx wrangler login`.
+
+## Find your way around
+
+| Folder or file | What's inside |
+|---|---|
+| [`worker/src`](worker/src) | The server: [privacy checks](worker/src/line.js), [AI calls](worker/src/ai.js) and [AI instructions](worker/src/prompts.js) |
+| [`worker/public`](worker/public) | The manager dashboard |
+| [`mobile`](mobile) | The employee app |
+| [`CLOUD.md`](CLOUD.md) | Daily use, limits and publishing changes |
+| [`LOCAL.md`](LOCAL.md) | Notes for the first version, which ran on a Mac |
