@@ -1,6 +1,7 @@
 // One employee's live audio: transcribe in parallel, decide in order, release only cleared work speech.
 import { hasSpeech, covers, readable, LimitReached, BYTES_PER_SECOND } from './ai.js';
 import { Echo } from './echo.js';
+import { guard } from './guard.js';
 
 const CONTEXT_MS = 90000;   // People pause and carry on.
 const CONTEXT_PIECES = 5;
@@ -83,7 +84,7 @@ export class Line {
     const received = Date.now();
     const heard = given ?? this.models.listen(pcm, live, this.english >= 2);
     // Judge straight away instead of waiting in line. The order of release does not change.
-    const early = live && heard.quick ? this.early(heard) : null;
+    const early = live ? this.early(heard) : null;
     this.tail = this.tail.then(() => this.decide(pcm, heard, received, live, early, paused))
       .catch(error => this.failed(error)).finally(() => { this.waiting--; });
   }
@@ -121,7 +122,7 @@ export class Line {
   /** Judge as soon as the words are known, using what was cleared so far. */
   async early(heard) {
     const context = this.context(), turn = this.turn;
-    const quick = await heard.quick().catch(() => null);
+    const quick = await (heard.quick ?? heard.full)().catch(() => null);
     if (!quick?.readings.length) return null;
     const label = await this.models.classify(quick.readings, context).catch(() => null);
     return label && { ...quick, label, turn, context: JSON.stringify(context) };
@@ -136,7 +137,21 @@ export class Line {
       quick = await heard.quick().catch(error => { if (error instanceof LimitReached) throw error; });
       if (quick?.readings.length) quick = { ...quick, label: await this.models.classify(quick.readings, context) };
     }
-    if (quick?.label === 'PRIVATE' || (quick?.label === 'WORK' && quick.complete)) return quick;
+    if (!heard.quick) {
+      if (!stale) return quick; // Already the full reading.
+      quick = null; // Never reuse a judgement made before private speech.
+    }
+    if (quick?.label === 'WORK' && quick.complete) return quick;
+    // The fast reader turns Telugu into sound-alike Hindi or English, which can look personal. Private is final only
+    // when the words are sure. Otherwise the Telugu reading must be work both alone and next to the first one.
+    if (quick?.label === 'PRIVATE') {
+      if (quick.sure || quick.readings.some(guard)) return quick;
+      const full = await heard.full().catch(() => null);
+      const others = full?.readings.filter(text => !quick.readings.includes(text)) ?? [];
+      if (!others.length || !full.complete) return quick;
+      const labels = await Promise.all([this.models.classify(others, context), this.models.classify(full.readings, context)]);
+      return labels.every(label => label === 'WORK') ? { ...full, label: 'WORK' } : quick;
+    }
     // Sure English, but not sure it is work: only later words can settle it, not a Telugu reading.
     if (quick?.label === 'UNCERTAIN' && quick.complete && quick.sure) return quick;
     const full = await heard.full();

@@ -16,7 +16,7 @@ function setup(script, options = {}) {
     open: () => options.open ?? true,
     listen: () => {
       const s = script[n++], ready = new Promise(r => setTimeout(r, s.wait ?? 0));
-      const read = text => async () => { await ready; if (s.fail) throw s.fail; return { english: true, complete: !s.partial, text, readings: text ? [text] : [] }; };
+      const read = text => async () => { await ready; if (s.fail) throw s.fail; return { english: true, sure: s.sure, complete: !s.partial, text, readings: text ? [text] : [] }; };
       return { quick: s.quick === undefined ? null : read(s.quick), full: read(s.text) };
     },
     classify: async (readings, earlier) => { asked.push({ readings, earlier }); const f = options.classify; return f ? f(readings, earlier) : script.find(s => s.text === readings[0] || (s.label === 'PRIVATE' && s.text && readings[0].includes(s.text)))?.label ?? options.joined ?? 'UNCERTAIN'; },
@@ -39,7 +39,7 @@ test('private speech is withheld, cuts queued audio and clears context', async (
   await run(s, [loud(1), loud(2), loud(3), loud(4)]);
   assert.ok(!s.played().includes(2));
   assert.ok(s.log.some(l => l[0] === 'cut'));
-  const after = s.asked.find(a => a.readings[0] === 'ok');
+  const after = s.asked.findLast(a => a.readings[0] === 'ok'); // The first may be an early guess; the last one decides.
   assert.deepEqual(after.earlier, { work: [], personal: ['private thing'] });
 });
 test('an unclear opening is released only once the whole phrase is clearly work', async () => {
@@ -67,8 +67,8 @@ test('speech that was only partly transcribed never plays', async () => {
   assert.equal(covers('రిఫండ్ అభ్యర్థన పంపండి', 1.6), true);
   assert.equal(covers('invoice', 0.6), true);
 });
-test('a doubtful quick reading gets a second opinion, a private one is final', async () => {
-  const s = setup([{ quick: 'garbled', text: 'refund request', label: 'WORK' }, { quick: 'family news', text: 'refund request' }], {
+test('a doubtful quick reading gets a second opinion, a surely private one is final', async () => {
+  const s = setup([{ quick: 'garbled', text: 'refund request', label: 'WORK' }, { quick: 'family news', text: 'refund request', sure: true }], {
     classify: async ([text]) => ({ 'refund request': 'WORK', 'family news': 'PRIVATE' })[text] ?? 'UNCERTAIN' });
   await run(s, [loud(1), loud(2)]);
   assert.deepEqual(s.played(), [1]);
@@ -149,7 +149,7 @@ test('live speech moves to the cheaper reader once much of the allowance is used
   const models = new Models({ run }, { used: () => used, spend() {} }, 9000);
   await models.listen(loud(1), true, true).full();
   assert.ok(asked.includes('nova-3'));
-  asked.length = 0; used = 4000;
+  asked.length = 0; used = 7300;
   assert.equal(models.listen(loud(1), true, true).quick, null);
   assert.ok(!asked.includes('nova-3'));
 });
@@ -255,4 +255,51 @@ test('private speech broken by pauses stays private, even after work', async () 
     /daughter/.test(t) ? 'PRIVATE' : /invoice|order/.test(t) ? 'WORK' : c?.personal?.length ? 'PRIVATE' : 'WORK' });
   for (let i = 0; i < 5; i++) await run(s, [voice(5 + i).buffer]);
   assert.equal(s.played().length, 2);
+});
+
+test('without the fast reader, an early judgement does not survive private speech either', async () => {
+  const s = setup([{ text: 'family thing', label: 'PRIVATE', wait: 60 }, { text: 'and then' }], {
+    classify: (readings, earlier) => readings[0] === 'family thing' ? 'PRIVATE' : earlier?.personal.length || !earlier ? 'PRIVATE' : 'WORK',
+  });
+  await run(s, [loud(1), loud(2)]);
+  assert.ok(s.asked.some(a => a.readings[0] === 'and then' && !a.earlier.personal.length), 'judged early, before the private words were known');
+  assert.deepEqual(s.played(), []);
+});
+test('without the fast reader, judging starts while an earlier phrase is still being read', async () => {
+  const s = setup([{ text: 'a', label: 'WORK', wait: 80 }, { text: 'b', label: 'WORK' }]);
+  await run(s, [loud(1), loud(2)]);
+  assert.equal(s.asked[0].readings[0], 'b');
+  assert.deepEqual(s.played(), [1, 2]);
+});
+test('speech cost is counted once, using the real cost when it is reported', async () => {
+  let used = 0;
+  const store = { used: () => used, spend: n => { used += n; } };
+  await new Models({ run: async () => ({ text: 'hello there', meta: { neurons: 2 } }) }, store, 9000).whisper('', 3, {});
+  assert.ok(Math.abs(used - 2) < 1e-9);
+  used = 0;
+  await new Models({ run: async () => ({ text: 'hello there' }) }, store, 9000).whisper('', 60, {});
+  assert.ok(Math.abs(used - 46.63) < 1e-9);
+});
+test('a stalled live reading is asked again, up to three times, and the first reply wins', async () => {
+  let calls = 0;
+  const models = new Models({ run: () => ++calls < 3 ? new Promise(() => {}) : Promise.resolve({ text: 'third' }) }, { used: () => 0, spend() {} }, 9000);
+  assert.equal((await models.whisper('', 1, {}, true)).text, 'third');
+  assert.equal(calls, 3);
+});
+
+test('a doubtful private reading needs the Telugu reading, which must be work alone and together', async () => {
+  const talk = (te, labels) => setup([{ quick: 'misheard', text: te }], { classify: readings => labels[readings.join('+')] ?? 'PRIVATE' });
+  const both = s => { const m = s.line.models, listen = m.listen; m.listen = () => { const h = listen(), full = h.full; h.full = async () => { const f = await full(); return { ...f, readings: ['misheard', ...f.readings] }; }; return h; }; return s; };
+  const ok = both(talk('website', { website: 'WORK', 'misheard+website': 'WORK' }));
+  await run(ok, [loud(1)]);
+  assert.deepEqual(ok.played(), [1]);
+  for (const labels of [{ website: 'WORK' }, { 'misheard+website': 'WORK' }, { website: 'WORK', 'misheard+website': 'UNCERTAIN' }]) {
+    const no = both(talk('website', labels));
+    await run(no, [loud(1)]);
+    assert.deepEqual(no.played(), []);
+    assert.equal(no.line.personal.length, 1);
+  }
+  const family = setup([{ quick: 'my wife called', text: 'website' }], { classify: r => r[0] === 'website' ? 'WORK' : 'PRIVATE' });
+  await run(family, [loud(1)]);
+  assert.deepEqual(family.played(), []);
 });

@@ -7,10 +7,12 @@ const SPEECH = '@cf/openai/whisper-large-v3-turbo';
 const FAST_SPEECH = '@cf/deepgram/nova-3';
 const CHAT = '@cf/google/gemma-4-26b-a4b-it';
 const EMBED = '@cf/baai/bge-m3';
-// Speech replies do not report their cost, so it is counted from the audio length.
+// Speech is counted from the audio length up front, then corrected if the reply reports its real cost.
 const WHISPER_PER_MINUTE = 46.63;
 const FAST_PER_MINUTE = 472.73;
-const FAST_SHARE = 0.4;     // After this much of the day's allowance, live speech uses the cheaper reader too.
+const FAST_SHARE = 0.8;     // After this much of the day's allowance, live speech uses the slower, cheaper reader.
+// The cheaper reader takes anywhere from 1 to 8 seconds. While someone listens, ask again early and use the first reply.
+const LIVE_PATIENCE = 1100, LIVE_COPIES = 3;
 const SURE = 0.98;          // Clear English scored 0.983 and up. Mixed speech reached 0.970.
 
 export const RATE = 16000;
@@ -87,11 +89,11 @@ export class Models {
 
   async call(model, input, limit, cost = 0) {
     if (!this.open()) throw new LimitReached();
-    // Count speech up front, and text once the reply reports its real cost.
+    // Count speech up front, and text once the reply reports its real cost. Never both for one call.
     if (cost) this.store.spend(cost);
     const run = this.binding.run(model, input).then(reply => {
       const neurons = reply?.usage?.neurons ?? reply?.meta?.neurons;
-      if (neurons) this.store.spend(neurons);
+      if (neurons) this.store.spend(neurons - cost);
       return reply;
     }, error => {
       if (/4006|3036|daily free|neurons/i.test(String(error?.message))) {
@@ -115,24 +117,28 @@ export class Models {
     return choice?.message?.content ?? reply?.response;
   }
 
-  /** Ask again when a reply stalls, and use whichever comes first. */
-  async hedge(ask, patience) {
-    let timer;
-    const first = ask();
-    const slow = new Promise(resolve => { timer = setTimeout(resolve, patience, 'slow'); });
-    try {
-      const winner = await Promise.race([first, slow]);
-      if (winner !== 'slow') return winner;
-    } finally { clearTimeout(timer); }
-    return Promise.any([first, ask()]).catch(error => {
-      throw error.errors?.find(e => e instanceof LimitReached) ?? new Error('Model unavailable');
+  /** Ask again each time a reply stalls, and use whichever comes first. */
+  async hedge(ask, patience, copies = 2) {
+    const asked = [ask()];
+    const first = () => Promise.any(asked).catch(error => {
+      throw error.errors?.find(e => e instanceof LimitReached) ?? (asked.length > 1 ? new Error('Model unavailable') : error.errors[0]);
     });
+    while (asked.length < copies) {
+      let timer;
+      const slow = new Promise(resolve => { timer = setTimeout(resolve, patience, 'slow'); });
+      try {
+        const winner = await Promise.race([first(), slow]);
+        if (winner !== 'slow') return winner;
+      } finally { clearTimeout(timer); }
+      asked.push(ask());
+    }
+    return first();
   }
 
-  async whisper(audio, seconds, options) {
+  async whisper(audio, seconds, options, live) {
     const reply = await this.hedge(() => this.call(SPEECH, {
       audio, task: 'transcribe', condition_on_previous_text: false, vad_filter: true, ...options,
-    }, 9000, WHISPER_PER_MINUTE * Math.max(seconds, 1) / 60), 1900);
+    }, 9000, WHISPER_PER_MINUTE * Math.max(seconds, 1) / 60), live ? LIVE_PATIENCE : 1900, live ? LIVE_COPIES : 2);
     const text = (reply?.text ?? '').trim();
     const segments = reply?.segments ?? [];
     const noise = segments.length > 0 && segments.every(s => (s.no_speech_prob ?? 0) > 0.85);
@@ -157,8 +163,8 @@ export class Models {
     const seconds = pcm.byteLength / BYTES_PER_SECOND, sound = voiced(pcm), file = wav(pcm);
     const audio = base64(file);
     const once = make => { let made; return () => { if (!made) { made = make(); made.catch(() => {}); } return made; }; };
-    const auto = once(() => this.whisper(audio, seconds, {}));
-    const telugu = once(() => this.whisper(audio, seconds, { language: 'te', initial_prompt: 'తెలుగు సంభాషణ. English words in English.' }));
+    const auto = once(() => this.whisper(audio, seconds, {}, live));
+    const telugu = once(() => this.whisper(audio, seconds, { language: 'te', initial_prompt: 'తెలుగు సంభాషణ. English words in English.' }, live));
     const result = (english, main, readings) => {
       readings = [...new Set(readings.filter(Boolean))];
       return { english, text: main || readings[0] || '', readings, complete: readings.some(text => covers(text, sound)) };
