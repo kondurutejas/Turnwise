@@ -5,7 +5,7 @@
   "scripts": {
     "dev": "wrangler dev",
     "deploy": "wrangler deploy",
-    "test": "test/run.sh",
+    "test": "bash test/all.sh",
     "check:pauses": "bash test/pauses/run.sh"
   },
   "devDependencies": {

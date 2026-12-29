@@ -99,7 +99,7 @@ async function show() {
   }));
   if (!data.books.length) $('books').append(el('p', 'No books yet, so no points can be deducted.'));
   $('meter').style.width = Math.min(100, 100 * data.used / data.cap) + '%';
-  $('usage').textContent = `${data.used.toLocaleString()} of ${data.cap.toLocaleString()} neurons. Audio and scoring stop at the limit and restart at 5:30 AM, so nothing is ever charged.`;
+  $('usage').textContent = (data.stopped ? 'The free limit is reached, so audio and points are paused. ' : '') + `${data.used.toLocaleString()} of ${data.cap.toLocaleString()} neurons. Audio and scoring stop at the limit and restart at 5:30 AM, so nothing is ever charged.`;
   const login = $('secret').elements.login, chosen = login.value;
   login.replaceChildren(...data.operators.map(o => el('option', o)));
   if (chosen) login.value = chosen;

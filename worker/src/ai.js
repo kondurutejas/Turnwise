@@ -10,6 +10,7 @@ const EMBED = '@cf/baai/bge-m3';
 // Speech replies do not report their cost, so it is counted from the audio length.
 const WHISPER_PER_MINUTE = 46.63;
 const FAST_PER_MINUTE = 472.73;
+const FAST_SHARE = 0.4;     // After this much of the day's allowance, live speech uses the cheaper reader too.
 const SURE = 0.98;          // Clear English scored 0.983 and up. Mixed speech reached 0.970.
 
 export const RATE = 16000;
@@ -62,7 +63,7 @@ export function covers(text, seconds) {
 
 const latin = text => /[a-z]/i.test(text);
 const indic = text => /[\u0900-\u0D7F]/.test(text);
-const readable = text => /[\p{L}]/u.test(text) && !/(.{2,40})\1{3,}/u.test(text);
+export const readable = text => /[\p{L}]/u.test(text) && !/(.{2,40})\1{3,}/u.test(text);
 export const label = reply => String(reply ?? '').toUpperCase().match(/WORK|PRIVATE|UNCERTAIN/)?.[0] ?? 'UNCERTAIN';
 
 export function json(reply) {
@@ -162,24 +163,33 @@ export class Models {
       readings = [...new Set(readings.filter(Boolean))];
       return { english, text: main || readings[0] || '', readings, complete: readings.some(text => covers(text, sound)) };
     };
-    const quick = live && once(async () => {
+    const fast = live && this.store.used() < this.cap * FAST_SHARE;
+    const quick = fast && once(async () => {
       const { text, english, sure } = await this.fast(file, seconds);
       return { ...result(english, text, [text]), sure };
     });
     const full = once(async () => {
-      const first = live ? await quick().catch(() => null) : null;
+      const first = fast ? await quick().catch(() => null) : null;
       if (first?.text) {
         const te = await telugu();
         return result(first.english, first.english ? first.text : te.text, [first.text, te.text]);
       }
-      const heard = await auto(), english = heard.language === 'en';
+      let heard;
+      try { heard = await auto(); } catch (error) {
+        if (live || error instanceof LimitReached) throw error;
+        // Nobody is listening, so one reading is enough for points. It never plays.
+        const te = await telugu();
+        return result(false, te.text, [te.text]);
+      }
+      const english = heard.language === 'en';
       if (english && mostlyEnglish && covers(heard.text, sound)) return result(true, heard.text, [heard.text]);
       const te = await telugu();
       return result(english, english ? heard.text : te.text, [heard.text, te.text]);
     });
     // Start early, so the slower second opinion is usually ready when it is needed.
-    if (live) quick(); else auto();
-    if (!mostlyEnglish) telugu();
+    if (fast) quick(); else auto();
+    // With nobody listening it can wait, and is often not needed at all.
+    if (live && !mostlyEnglish) telugu();
     return { quick: quick || null, full };
   }
 
