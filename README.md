@@ -15,6 +15,8 @@ flowchart TD
     C -->|Work| D[A manager can hear it, and it can earn points]
     C -->|Private| E[Withheld and not scored]
     C -->|Unclear| F[Held back until later words make it clear]
+    E ~~~ G["<br/><br/><br/>"]
+    style G fill:none,stroke:none
 ```
 
 1. **The employee starts a session.** The app shows when the microphone is on and when a manager is listening. Leaving the app ends the session.
