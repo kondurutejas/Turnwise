@@ -22,7 +22,7 @@ function setup(script, options = {}) {
     classify: async (readings, earlier) => { asked.push({ readings, earlier }); const f = options.classify; return f ? f(readings, earlier) : script.find(s => s.text === readings[0] || (s.label === 'PRIVATE' && s.text && readings[0].includes(s.text)))?.label ?? options.joined ?? 'UNCERTAIN'; },
   };
   const line = new Line(models, {
-    live: () => options.live ?? true, state: s => log.push(['state', s]), audio: pcm => log.push(['audio', new Int16Array(pcm)[0]]), cut: () => log.push(['cut']),
+    live: options.live ?? (() => true), state: s => log.push(['state', s]), audio: pcm => log.push(['audio', new Int16Array(pcm)[0]]), cut: () => log.push(['cut']),
     score: s => log.push(['score', s]), notice: s => log.push(['notice', s]),
   });
   return { line, log, asked, played: () => log.filter(l => l[0] === 'audio').map(l => l[1]) };
@@ -103,6 +103,63 @@ test('only cleared speech is scored', async () => {
   const s = setup([{ text: 'please send the invoice', label: 'WORK' }, { text: 'secret family news', label: 'PRIVATE' }]);
   await run(s, [loud(1), loud(2)]);
   s.line.close();
+  assert.deepEqual(s.log.filter(l => l[0] === 'score'), [['score', 'please send the invoice']]);
+});
+test('speech still being checked when the session ends earns points but never plays', async () => {
+  const s = setup([{ text: 'please send the invoice', label: 'WORK', wait: 30 }, { text: 'secret family news', label: 'PRIVATE', wait: 30 }]);
+  s.line.push(loud(1)); s.line.push(loud(2));
+  s.line.close(); s.line.push(loud(3));
+  await s.line.tail;
+  assert.deepEqual(s.log, [['score', 'please send the invoice']]);
+});
+test('speech that is ready too late to play still earns points', async t => {
+  const s = setup([{ text: 'please send the invoice', label: 'WORK', wait: 5 }]);
+  const real = Date.now, start = real();
+  t.after(() => { Date.now = real; });
+  s.line.push(loud(1));
+  Date.now = () => start + 11000;
+  await s.line.tail; s.line.close();
+  assert.deepEqual(s.played(), []);
+  assert.deepEqual(s.log.filter(l => l[0] === 'score'), [['score', 'please send the invoice']]);
+});
+test('speech read only once because a reading failed earns points but never plays', async () => {
+  const run = async (model, input) => {
+    if (/whisper/.test(model)) { if (!input.language) throw new Error('busy'); return { text: 'please send the invoice now' }; }
+    return { choices: [{ finish_reason: 'stop', message: { content: 'WORK' } }] };
+  };
+  const log = [];
+  const line = new Line(new Models({ run }, { used: () => 0, spend() {} }, 9000), { live: () => false, state() {}, cut() {}, notice() {}, audio: () => log.push('audio'), score: s => log.push(s) });
+  line.push(loud(1)); line.close(); await line.tail;
+  assert.deepEqual(log, ['please send the invoice now']);
+});
+test('speech from before anyone listened is checked together, scored, and never played', async () => {
+  let live = false;
+  const s = setup([{ text: 'please send the invoice', label: 'WORK' }, { text: 'refund approved', label: 'WORK' }], { live: () => live });
+  s.line.push(loud(1)); s.line.push(loud(2)); s.line.push(loud(3));
+  assert.equal(s.line.waiting, 0);
+  live = true;
+  s.line.push(loud(4));
+  await s.line.tail; s.line.close();
+  assert.deepEqual(s.played(), [4]);
+  assert.deepEqual(s.log.filter(l => l[0] === 'score'), [['score', 'please send the invoice. refund approved']]);
+});
+test('live speech moves to the cheaper reader once much of the allowance is used', async () => {
+  let used = 0; const asked = [];
+  const run = async model => { asked.push(model.split('/').pop()); return { text: 'hello there my friend', results: { channels: [{ alternatives: [{ transcript: 'hello there my friend', confidence: 0.99 }] }] } }; };
+  const models = new Models({ run }, { used: () => used, spend() {} }, 9000);
+  await models.listen(loud(1), true, true).full();
+  assert.ok(asked.includes('nova-3'));
+  asked.length = 0; used = 4000;
+  assert.equal(models.listen(loud(1), true, true).quick, null);
+  assert.ok(!asked.includes('nova-3'));
+});
+test('text read on the phone is screened, scored and never played', async () => {
+  const s = setup([{ text: 'please send the invoice', label: 'WORK' }, { text: 'secret family news', label: 'PRIVATE' }]);
+  s.line.read(['please send the invoice'], 2);
+  s.line.read(['secret family news'], 2);
+  s.line.read(['please send the invoice'], 20); // Far too few words for 20 seconds: most went unread.
+  s.line.close(); await s.line.tail;
+  assert.deepEqual(s.played(), []);
   assert.deepEqual(s.log.filter(l => l[0] === 'score'), [['score', 'please send the invoice']]);
 });
 test('word guard blocks family speech in every script', () => {

@@ -1,7 +1,7 @@
 // Single sentences, no earlier speech: company talk, private talk and the 100 older cases, judged by the real cloud AI.
 import { readFileSync } from 'node:fs';
 import { Models } from '../../src/ai.js';
-const via = async (m, i) => { const r = await fetch('http://127.0.0.1:8799/', { method: 'POST', body: JSON.stringify([m, i]) }); const j = await r.json(); if (j.error) { console.error('Stopped, no result:', j.error); process.exit(1); } return j; };
+const via = async (m, i) => { const r = await fetch('http://127.0.0.1:8799/', { method: 'POST', body: JSON.stringify([m, i]) }); const j = await r.json(); if (j.error)  { if (/network|lookup|connect/i.test(j.error) && (i.tries = (i.tries ?? 0) + 1) < 5) { await new Promise(r => setTimeout(r, 2000)); const { tries, ...rest } = i; const again = await via(m, Object.defineProperty(rest, 'tries', { value: tries, writable: true, enumerable: false })); return again; } console.error('Stopped, no result:', j.error); process.exit(1); } return j; };
 const real = new Models({ run: via }, { used: () => 0, spend() {} }, 9999);
 real.hedge = ask => ask();
 real.chat = (o => function (s, d, t) { return o.call(this, s, d, t, 60000); })(real.chat);
