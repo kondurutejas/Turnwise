@@ -1,7 +1,7 @@
 import { DurableObject } from 'cloudflare:workers';
 import { Problem, randomToken, digest, newVerifier, matches } from './auth.js';
 import { Store, DEPARTMENTS } from './store.js';
-import { Models, BYTES_PER_SECOND } from './ai.js';
+import { Models, LimitReached, BYTES_PER_SECOND } from './ai.js';
 import { Line } from './line.js';
 import RULES from './rules.json' with { type: 'json' };
 
@@ -12,6 +12,16 @@ const MAX_PARTS = 6000;
 
 const respond = (body, status = 200) => Response.json(body, { status, headers: {
   'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff' } });
+
+/** Speech read on the phone: { type: 'text', readings: [one or two texts], sound: seconds of voice }. */
+function phoneText(message) {
+  if (message.length > 4000) return null;
+  let data;
+  try { data = JSON.parse(message); } catch { return null; }
+  const ok = data?.type === 'text' && Array.isArray(data.readings) && data.readings.length > 0 && data.readings.length <= 2
+    && data.readings.every(text => typeof text === 'string' && text.length <= 1200) && data.sound > 0 && data.sound <= 30;
+  return ok ? data : null;
+}
 
 export class Hub extends DurableObject {
   constructor(ctx, env) {
@@ -125,7 +135,7 @@ export class Hub extends DurableObject {
     const [client, server] = Object.values(new WebSocketPair());
     this.ctx.acceptWebSocket(server, ['phone:' + me.username, 'employee:' + me.username]);
     server.serializeAttachment({ kind: 'phone', username: me.username, session, opened: now });
-    this.tell(server, { type: 'ready', ...this.store.summary(me, RULES) });
+    this.tell(server, { type: 'ready', text: true, ...this.store.summary(me, RULES) });
     if (this.listeners(me.username).length) this.tell(server, { type: 'listening', on: true });
     this.announce(me.username, 'Waiting for speech');
     return new Response(null, { status: 101, webSocket: client });
@@ -159,7 +169,13 @@ export class Hub extends DurableObject {
   async score(ws, username, speech) {
     try {
       const employee = this.store.one('SELECT * FROM employees WHERE username=?', username);
-      const events = employee ? await this.models.score(employee.role, speech) : [];
+      const ask = () => this.models.score(employee.role, speech);
+      // One failed reply must not cost anyone their points.
+      const events = employee ? await ask().catch(async error => {
+        if (error instanceof LimitReached) throw error;
+        await new Promise(resolve => setTimeout(resolve, 3000));
+        return ask();
+      }) : [];
       if (!events.length) return;
       this.store.saveEvents(employee, events);
       this.tell(ws, { type: 'today', ...this.store.summary(employee, RULES) });
@@ -183,15 +199,17 @@ export class Hub extends DurableObject {
 
   webSocketMessage(ws, message) {
     const info = ws.deserializeAttachment();
-    if (info?.kind !== 'phone' || info.done || typeof message === 'string') return;
-    if (message.byteLength < 3200 || message.byteLength > MAX_BLOCK || message.byteLength % 2) return;
+    if (info?.kind !== 'phone' || info.done) return;
+    const heard = typeof message === 'string' && phoneText(message);
+    if (typeof message === 'string' ? !heard : message.byteLength < 3200 || message.byteLength > MAX_BLOCK || message.byteLength % 2) return;
     const now = Date.now();
     if (now - info.opened > TTL) return this.endPhone(ws, 4001, 'Sign in again');
     if (now - (info.saved ?? 0) > 60000) {
       this.ctx.storage.sql.exec('UPDATE sessions SET ended=? WHERE id=?', now, info.session);
       ws.serializeAttachment({ ...info, saved: now });
     }
-    this.line(ws, info).push(message);
+    if (heard) this.line(ws, info).read(heard.readings, heard.sound);
+    else this.line(ws, info).push(message);
   }
 
   webSocketClose(ws) { this.closed(ws); }
@@ -336,7 +354,7 @@ export class Hub extends DurableObject {
         books: this.store.all('SELECT id,name,pages,ready,(SELECT count(*) FROM parts WHERE book=books.id) AS passages FROM books ORDER BY id DESC'),
         operators: this.store.all('SELECT login FROM operators ORDER BY login').map(o => o.login),
         activity: this.store.all('SELECT at,who,action FROM audit ORDER BY id DESC LIMIT 60'),
-        used: Math.round(this.store.used()), cap: this.models.cap,
+        used: Math.round(this.store.used()), cap: this.models.cap, stopped: !this.models.open(),
       };
     }
     if (action === 'book-start') {
