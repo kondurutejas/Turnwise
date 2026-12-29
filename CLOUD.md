@@ -21,7 +21,7 @@ Accounts, points, session minutes, book passages and an activity list. Audio and
 
 ## Free limit
 
-The free plan gives 10,000 AI units a day. Turnwise stops at 9,000, then audio and scoring pause until 5:30 AM India time. Nothing is charged. This is roughly 15 minutes of speech a day while someone listens live, or 50 minutes when nobody listens, shared by the whole team. **Books & settings** shows the current use.
+The free plan gives 10,000 AI units a day. Turnwise stops at 9,800, then audio and scoring pause until 5:30 AM India time. Nothing is charged. By estimate this is 40 to 50 minutes of speech a day while someone listens live, or 1 hour 20 minutes (Telugu) to 2 hours 20 minutes (English) when nobody listens, shared by the whole team. Silence uses none. After 40% of the day's units, live speech moves to a cheaper, possibly slower reader. **Books & settings** shows the current use.
 
 All-day use by a team needs the paid Cloudflare plan and a higher `DAILY_NEURONS` in `worker/wrangler.jsonc`.
 
