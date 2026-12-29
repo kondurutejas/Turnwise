@@ -138,7 +138,10 @@ function render(){
  $('reportDay').textContent=performance?people.length+' employees':fmt(days[6],{dateStyle:'long'});
  const header=el('tr','');
  const columns=performance?['Employee','Department','Status','Live audio',...labels.slice(3),...(admin?['Actions']:[])]:[...labels,'Strengths','To improve'];
- for(const name of columns)header.append(el('th',name));
+ // A heading and its values always share one side: words left, numbers and edit buttons right.
+ const words=['Employee','Department','Status','Live audio','Strengths','To improve'];
+ const side=name=>words.includes(name)?'words':'numbers';
+ for(const name of columns)header.append(el('th',name,side(name)));
  $('head').append(header);
  for(const p of people){
   const row=el('tr',''), name=el('td','');
@@ -163,6 +166,7 @@ function render(){
    row.append(el('td',duration(p.minutes)),el('td',p.counts[6]));values();
    row.append(el('td',p.top.good.slice(0,2).join(', ')||'—','wrap'),el('td',p.top.improve.slice(0,2).join(', ')||'—','wrap'));
   }
+  [...row.children].forEach((cell,i)=>cell.classList.add(side(columns[i])));
   $('rows').append(row);
  }
  updatePresence();
